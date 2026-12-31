@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="108" fill="#0C0D10"/>
+  <!-- Outer archival poster frame -->
+  <rect x="116" y="76" width="280" height="360" rx="22" fill="#171A21" stroke="#D9A441" stroke-width="18"/>
+  <!-- Inner poster canvas -->
+  <rect x="148" y="108" width="216" height="236" rx="10" fill="#232833"/>
+  <!-- Subtle projection light beam & cinema horizon -->
+  <path d="M148 278L216 218L268 264L308 228L364 278V344H148V278Z" fill="#D9A441" fill-opacity="0.28"/>
+  <path d="M148 296L216 238L268 282L308 248L364 296V344H148V296Z" fill="#D9A441" fill-opacity="0.85"/>
+  <circle cx="298" cy="176" r="28" fill="#F4F3EF"/>
+  <!-- Poster title bars -->
+  <rect x="148" y="368" width="144" height="16" rx="8" fill="#F4F3EF"/>
+  <rect x="148" y="396" width="88" height="12" rx="6" fill="#D9A441" fill-opacity="0.75"/>
+</svg>

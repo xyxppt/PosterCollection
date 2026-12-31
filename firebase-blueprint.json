@@ -1,0 +1,340 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile scoped strictly to the owning user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the profile owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name from Google account.",
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "description": "User email address (PII, owner-only read).",
+          "maxLength": 200
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "User avatar URL.",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": ["ownerId", "displayName", "email", "photoURL", "createdAt", "updatedAt"]
+    },
+    "PosterRecord": {
+      "title": "PosterRecord",
+      "description": "Movie poster collection metadata without embedded image blobs.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the collector.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Movie title.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "titleNormalized": {
+          "type": "string",
+          "description": "Lowercased trimmed movie title for version grouping.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "acquiredDate": {
+          "type": "string",
+          "description": "Date acquired in YYYY-MM-DD format.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "posterMediaId": {
+          "type": "string",
+          "description": "Document ID in media subcollection for full compressed poster.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "posterThumbId": {
+          "type": "string",
+          "description": "Document ID in media subcollection for compressed thumbnail.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ticketMediaId": {
+          "type": "string",
+          "description": "Optional document ID in media subcollection for ticket photo.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]*$"
+        },
+        "acquireMethod": {
+          "type": "string",
+          "description": "How the poster was obtained.",
+          "enum": ["特典", "購買", "交換", "抽獎", "其他", ""],
+          "maxLength": 16
+        },
+        "cinema": {
+          "type": "string",
+          "description": "Cinema name.",
+          "maxLength": 80
+        },
+        "format": {
+          "type": "string",
+          "description": "Screening format such as IMAX, 4DX, Dolby Cinema.",
+          "maxLength": 40
+        },
+        "weekLabel": {
+          "type": "string",
+          "description": "Bonus week number or label.",
+          "maxLength": 40
+        },
+        "size": {
+          "type": "string",
+          "description": "Poster physical size such as A3, B2, A4.",
+          "maxLength": 40
+        },
+        "version": {
+          "type": "string",
+          "description": "Poster edition or printing finish.",
+          "maxLength": 80
+        },
+        "quantity": {
+          "type": "integer",
+          "description": "Number of copies owned (1 to 999)."
+        },
+        "cost": {
+          "type": "number",
+          "description": "Total cost in TWD (0 to 9999999)."
+        },
+        "condition": {
+          "type": "string",
+          "description": "Physical condition rating.",
+          "enum": ["全新未拆", "完美無瑕", "輕微傷", "明顯折痕", ""],
+          "maxLength": 20
+        },
+        "storageLocation": {
+          "type": "string",
+          "description": "Where the poster is stored.",
+          "maxLength": 80
+        },
+        "watchedDate": {
+          "type": "string",
+          "description": "Optional movie watched date in YYYY-MM-DD format.",
+          "maxLength": 10,
+          "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$"
+        },
+        "companions": {
+          "type": "string",
+          "description": "People watched with.",
+          "maxLength": 100
+        },
+        "notes": {
+          "type": "string",
+          "description": "Personal reflection or notes.",
+          "maxLength": 1000
+        },
+        "forTrade": {
+          "type": "boolean",
+          "description": "Whether this poster is marked available for exchange."
+        },
+        "tradeNote": {
+          "type": "string",
+          "description": "Optional note about desired trade or condition.",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when record was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "titleNormalized",
+        "acquiredDate",
+        "posterMediaId",
+        "posterThumbId",
+        "ticketMediaId",
+        "acquireMethod",
+        "cinema",
+        "format",
+        "weekLabel",
+        "size",
+        "version",
+        "quantity",
+        "cost",
+        "condition",
+        "storageLocation",
+        "watchedDate",
+        "companions",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PosterMedia": {
+      "title": "PosterMedia",
+      "description": "Compressed WebP or JPEG image stored separately from poster metadata.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "posterId": {
+          "type": "string",
+          "description": "Parent PosterRecord document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "description": "Media asset role.",
+          "enum": ["poster", "thumb", "ticket"],
+          "maxLength": 16
+        },
+        "mimeType": {
+          "type": "string",
+          "description": "Compressed image MIME type.",
+          "enum": ["image/webp", "image/jpeg"],
+          "maxLength": 24
+        },
+        "dataUrl": {
+          "type": "string",
+          "description": "Base64 data URL capped under Firestore document limit.",
+          "minLength": 30,
+          "maxLength": 750000
+        },
+        "width": {
+          "type": "integer",
+          "description": "Compressed image width in pixels."
+        },
+        "height": {
+          "type": "integer",
+          "description": "Compressed image height in pixels."
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "description": "Character/byte length of dataUrl."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when uploaded."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when replaced."
+        }
+      },
+      "required": [
+        "ownerId",
+        "posterId",
+        "kind",
+        "mimeType",
+        "dataUrl",
+        "width",
+        "height",
+        "sizeBytes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WishlistItem": {
+      "title": "WishlistItem",
+      "description": "Desired movie poster / bonus item not yet acquired.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Movie title.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "bonusStartDate": {
+          "type": "string",
+          "description": "Optional bonus release date in YYYY-MM-DD format.",
+          "maxLength": 10,
+          "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$"
+        },
+        "cinema": {
+          "type": "string",
+          "description": "Target cinema name.",
+          "maxLength": 80
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional note about the edition or target week.",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when item was added."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when item was last updated."
+        }
+      },
+      "required": ["ownerId", "title", "bonusStartDate", "cinema", "notes", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Private user account profile containing email (owner-only)."
+    },
+    "/users/{userId}/posters/{posterId}": {
+      "schema": { "$ref": "PosterRecord" },
+      "description": "Lightweight movie poster metadata records owned by userId."
+    },
+    "/users/{userId}/media/{mediaId}": {
+      "schema": { "$ref": "PosterMedia" },
+      "description": "Compressed poster, thumbnail, and ticket photos stored separately from metadata."
+    },
+    "/users/{userId}/wishlist/{wishId}": {
+      "schema": { "$ref": "WishlistItem" },
+      "description": "Personal wishlist of upcoming movie posters and bonus items."
+    }
+  }
+}

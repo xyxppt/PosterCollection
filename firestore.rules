@@ -1,0 +1,279 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidOptionalId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]*$');
+    }
+
+    function isValidDateString(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidOptionalDateString(val) {
+      return val is string && val.size() <= 10 && val.matches('^(\\d{4}-\\d{2}-\\d{2})?$');
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.email is string && data.email.size() <= 200
+        && data.photoURL is string && data.photoURL.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPoster(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'titleNormalized', 'acquiredDate',
+          'posterMediaId', 'posterThumbId', 'ticketMediaId',
+          'acquireMethod', 'cinema', 'format', 'weekLabel',
+          'size', 'version', 'quantity', 'cost', 'condition',
+          'storageLocation', 'watchedDate', 'companions', 'notes',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'titleNormalized', 'acquiredDate',
+          'posterMediaId', 'posterThumbId', 'ticketMediaId',
+          'acquireMethod', 'cinema', 'format', 'weekLabel',
+          'size', 'version', 'quantity', 'cost', 'condition',
+          'storageLocation', 'watchedDate', 'companions', 'notes',
+          'forTrade', 'tradeNote',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.titleNormalized is string && data.titleNormalized.size() >= 1 && data.titleNormalized.size() <= 120
+        && isValidDateString(data.acquiredDate)
+        && isValidId(data.posterMediaId)
+        && isValidId(data.posterThumbId)
+        && isValidOptionalId(data.ticketMediaId)
+        && data.acquireMethod is string && data.acquireMethod.size() <= 16
+        && data.acquireMethod in ['特典', '購買', '交換', '抽獎', '其他', '']
+        && data.cinema is string && data.cinema.size() <= 80
+        && data.format is string && data.format.size() <= 40
+        && data.weekLabel is string && data.weekLabel.size() <= 40
+        && data.size is string && data.size.size() <= 40
+        && data.version is string && data.version.size() <= 80
+        && data.quantity is int && data.quantity >= 1 && data.quantity <= 999
+        && (data.cost is int || data.cost is float) && data.cost >= 0 && data.cost <= 9999999
+        && data.condition is string && data.condition.size() <= 20
+        && data.condition in ['全新未拆', '完美無瑕', '輕微傷', '明顯折痕', '']
+        && data.storageLocation is string && data.storageLocation.size() <= 80
+        && isValidOptionalDateString(data.watchedDate)
+        && data.companions is string && data.companions.size() <= 100
+        && data.notes is string && data.notes.size() <= 1000
+        && (!('forTrade' in data) || data.forTrade is bool)
+        && (!('tradeNote' in data) || (data.tradeNote is string && data.tradeNote.size() <= 200))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMedia(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'posterId', 'kind', 'mimeType', 'dataUrl',
+          'width', 'height', 'sizeBytes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'posterId', 'kind', 'mimeType', 'dataUrl',
+          'width', 'height', 'sizeBytes', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && isValidId(data.posterId)
+        && data.kind is string && data.kind.size() <= 16 && data.kind in ['poster', 'thumb', 'ticket']
+        && data.mimeType is string && data.mimeType.size() <= 24 && data.mimeType in ['image/webp', 'image/jpeg']
+        && data.dataUrl is string && data.dataUrl.size() >= 30 && data.dataUrl.size() <= 750000
+        && (
+          (data.mimeType == 'image/webp' && data.dataUrl[0:23] == 'data:image/webp;base64,')
+          || (data.mimeType == 'image/jpeg' && data.dataUrl[0:23] == 'data:image/jpeg;base64,')
+        )
+        && data.width is int && data.width >= 1 && data.width <= 4096
+        && data.height is int && data.height >= 1 && data.height <= 4096
+        && data.sizeBytes is int && data.sizeBytes >= 1 && data.sizeBytes <= 750000
+        && data.sizeBytes == data.dataUrl.size()
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWishlistItem(data, userId) {
+      return data.keys().hasAll(['ownerId', 'title', 'bonusStartDate', 'cinema', 'notes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'bonusStartDate', 'cinema', 'notes', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && isValidOptionalDateString(data.bonusStartDate)
+        && data.cinema is string && data.cinema.size() <= 80
+        && data.notes is string && data.notes.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      // PII isolated: owner-only get, never list
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'updatedAt']);
+
+      allow delete: if isValidId(userId) && isVerifiedOwner(userId);
+
+      match /posters/{posterId} {
+        allow get: if isValidId(userId) && isValidId(posterId) && isOwner(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(posterId)
+          && isVerifiedOwner(userId)
+          && isValidPoster(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId)/media/$(incoming().posterMediaId))
+          && existsAfter(/databases/$(database)/documents/users/$(userId)/media/$(incoming().posterThumbId));
+
+        allow update: if isValidId(userId)
+          && isValidId(posterId)
+          && isVerifiedOwner(userId)
+          && isValidPoster(incoming(), userId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (incoming().diff(existing()).affectedKeys().hasOnly([
+              'forTrade', 'tradeNote', 'updatedAt'
+            ]))
+            || (incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'titleNormalized', 'acquiredDate',
+              'acquireMethod', 'cinema', 'format', 'weekLabel',
+              'size', 'version', 'quantity', 'cost', 'condition',
+              'storageLocation', 'watchedDate', 'companions', 'notes',
+              'forTrade', 'tradeNote',
+              'updatedAt'
+            ]))
+            || (incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'titleNormalized', 'acquiredDate',
+              'posterMediaId', 'posterThumbId', 'ticketMediaId',
+              'acquireMethod', 'cinema', 'format', 'weekLabel',
+              'size', 'version', 'quantity', 'cost', 'condition',
+              'storageLocation', 'watchedDate', 'companions', 'notes',
+              'forTrade', 'tradeNote',
+              'updatedAt'
+            ])
+            && existsAfter(/databases/$(database)/documents/users/$(userId)/media/$(incoming().posterMediaId))
+            && existsAfter(/databases/$(database)/documents/users/$(userId)/media/$(incoming().posterThumbId)))
+          );
+
+        allow delete: if isValidId(userId) && isValidId(posterId) && isVerifiedOwner(userId)
+          && existing().ownerId == request.auth.uid;
+      }
+
+      match /media/{mediaId} {
+        allow get: if isValidId(userId) && isValidId(mediaId) && isOwner(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(mediaId)
+          && isVerifiedOwner(userId)
+          && isValidMedia(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId)/posters/$(incoming().posterId));
+
+        allow update: if isValidId(userId)
+          && isValidId(mediaId)
+          && isVerifiedOwner(userId)
+          && isValidMedia(incoming(), userId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().posterId == existing().posterId
+          && incoming().kind == existing().kind
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'mimeType', 'dataUrl', 'width', 'height', 'sizeBytes', 'updatedAt'
+          ]);
+
+        allow delete: if isValidId(userId) && isValidId(mediaId) && isVerifiedOwner(userId)
+          && existing().ownerId == request.auth.uid;
+      }
+
+      match /wishlist/{wishId} {
+        allow get: if isValidId(userId) && isValidId(wishId) && isOwner(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(wishId)
+          && isVerifiedOwner(userId)
+          && isValidWishlistItem(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId)
+          && isValidId(wishId)
+          && isVerifiedOwner(userId)
+          && isValidWishlistItem(incoming(), userId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'bonusStartDate', 'cinema', 'notes', 'updatedAt'
+          ]);
+
+        allow delete: if isValidId(userId) && isValidId(wishId) && isVerifiedOwner(userId)
+          && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}

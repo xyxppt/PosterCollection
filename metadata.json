@@ -1,0 +1,6 @@
+{
+  "name": "影藏海報",
+  "description": "手機優先的電影海報與特典收藏紀錄應用程式，支援離線瀏覽與雲端自動同步。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
