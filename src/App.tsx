@@ -16,22 +16,35 @@ import {
   ArrowLeftRight,
   BarChart3,
   Bookmark,
+  BookOpen,
   CalendarDays,
   LayoutGrid,
   Loader2,
   Plus,
   Settings,
 } from 'lucide-react';
+import { AlbumDetailView } from './components/AlbumDetailView';
 import { ListsView } from './components/ListsView';
 import { LoginView } from './components/LoginView';
 import { PosterDetail } from './components/PosterDetail';
 import { PosterForm } from './components/PosterForm';
 import { PosterWall } from './components/PosterWall';
+import { PublicAlbumView } from './components/PublicAlbumView';
 import { SettingsView } from './components/SettingsView';
 import { StatsView } from './components/StatsView';
 import { TimelineView } from './components/TimelineView';
 import { useOnlineStatus } from './hooks/usePWAInstall';
 import { useTheme } from './hooks/useTheme';
+import {
+  cleanupAlbumsAfterPosterDelete,
+  createAlbumRecord,
+  deleteAlbumRecord,
+  disableAlbumShare,
+  enableAlbumShare,
+  syncAlbumsAfterPosterUpdate,
+  syncSharedAlbumCopy,
+  updateAlbumRecord,
+} from './lib/albumService';
 import {
   auth,
   db,
@@ -50,19 +63,51 @@ import {
   updatePosterRecord,
   updateWishlistItem,
 } from './lib/posterService';
-import type {
-  AppTab,
-  CompressedImage,
-  ListsSubTab,
-  PosterFormInput,
-  PosterRecord,
-  WishlistFormInput,
-  WishlistItem,
+import {
+  clearShareHash,
+  getShareCodeFromHash,
+  isInvalidShareHash,
+} from './lib/shareUrl';
+import {
+  type AlbumFormInput,
+  type AlbumRecord,
+  type AppTab,
+  type CompressedImage,
+  type ListsSubTab,
+  type PosterFormInput,
+  type PosterRecord,
+  sanitizePosterInput,
+  type WishlistFormInput,
+  type WishlistItem,
 } from './types/poster';
 
 export default function App() {
   const { isDark, toggleTheme } = useTheme();
   const isOnline = useOnlineStatus();
+
+  const [shareRoute, setShareRoute] = useState<{
+    active: boolean;
+    code: string | null;
+    invalid: boolean;
+  }>(() => ({
+    active: Boolean(getShareCodeFromHash() || isInvalidShareHash()),
+    code: getShareCodeFromHash(),
+    invalid: isInvalidShareHash(),
+  }));
+
+  useEffect(() => {
+    const syncHash = () => {
+      const code = getShareCodeFromHash();
+      const invalid = isInvalidShareHash();
+      setShareRoute({
+        active: Boolean(code || invalid),
+        code,
+        invalid,
+      });
+    };
+    window.addEventListener('hashchange', syncHash);
+    return () => window.removeEventListener('hashchange', syncHash);
+  }, []);
 
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
@@ -75,10 +120,14 @@ export default function App() {
   const [wishlist, setWishlist] = useState<WishlistItem[]>([]);
   const [loadingWishlist, setLoadingWishlist] = useState(true);
 
+  const [albums, setAlbums] = useState<AlbumRecord[]>([]);
+  const [loadingAlbums, setLoadingAlbums] = useState(true);
+
   const [activeTab, setActiveTab] = useState<AppTab>('wall');
-  const [listsSubTab, setListsSubTab] = useState<ListsSubTab>('wishlist');
+  const [listsSubTab, setListsSubTab] = useState<ListsSubTab>('albums');
   const [selectedPosterId, setSelectedPosterId] = useState<string | null>(null);
   const [editingPosterId, setEditingPosterId] = useState<string | null>(null);
+  const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(null);
   const [convertingWish, setConvertingWish] = useState<WishlistItem | null>(null);
 
   const [toast, setToast] = useState<string | null>(null);
@@ -105,10 +154,13 @@ export default function App() {
       } else {
         setPosters([]);
         setWishlist([]);
+        setAlbums([]);
         setLoadingPosters(false);
         setLoadingWishlist(false);
+        setLoadingAlbums(false);
         setSelectedPosterId(null);
         setEditingPosterId(null);
+        setSelectedAlbumId(null);
         setConvertingWish(null);
         setActiveTab('wall');
         clearMediaCache();
@@ -217,11 +269,62 @@ export default function App() {
     return unsubscribe;
   }, [authReady, uid]);
 
+  // Real-time offline-capable subscription to private albums
+  useEffect(() => {
+    if (!authReady || !uid) return;
+
+    setLoadingAlbums(true);
+    const path = `users/${uid}/albums`;
+    const albumQuery = query(
+      collection(db, path),
+      where('ownerId', '==', uid),
+      limit(100),
+    );
+
+    const unsubscribe = onSnapshot(
+      albumQuery,
+      { includeMetadataChanges: true },
+      (snapshot) => {
+        const items: AlbumRecord[] = snapshot.docs.map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            id: docSnap.id,
+            ownerId: String(d.ownerId ?? uid),
+            title: String(d.title ?? ''),
+            description: String(d.description ?? ''),
+            coverPosterId: String(d.coverPosterId ?? ''),
+            posterIds: Array.isArray(d.posterIds)
+              ? d.posterIds.filter((id): id is string => typeof id === 'string')
+              : [],
+            shareEnabled: Boolean(d.shareEnabled),
+            shareCode: String(d.shareCode ?? ''),
+            createdAt: d.createdAt,
+            updatedAt: d.updatedAt,
+            hasPendingWrites: docSnap.metadata.hasPendingWrites,
+          };
+        });
+        setAlbums(items);
+        setLoadingAlbums(false);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, path);
+      },
+    );
+
+    return unsubscribe;
+  }, [authReady, uid]);
+
   const pendingCount = useMemo(
     () =>
       posters.filter((p) => p.hasPendingWrites).length +
-      wishlist.filter((w) => w.hasPendingWrites).length,
-    [posters, wishlist],
+      wishlist.filter((w) => w.hasPendingWrites).length +
+      albums.filter((a) => a.hasPendingWrites).length,
+    [posters, wishlist, albums],
+  );
+
+  const postersById = useMemo(
+    () => new Map(posters.map((p) => [p.id, p])),
+    [posters],
   );
 
   const cinemaSuggestions = useMemo(
@@ -242,9 +345,15 @@ export default function App() {
     [posters, editingPosterId],
   );
 
+  const selectedAlbum = useMemo(
+    () => albums.find((a) => a.id === selectedAlbumId) ?? null,
+    [albums, selectedAlbumId],
+  );
+
   const navigateTo = (tab: AppTab, sub?: ListsSubTab) => {
     setSelectedPosterId(null);
     setEditingPosterId(null);
+    setSelectedAlbumId(null);
     setConvertingWish(null);
     if (sub) setListsSubTab(sub);
     setActiveTab(tab);
@@ -312,7 +421,7 @@ export default function App() {
     removeTicket: boolean,
   ) => {
     if (!uid) return;
-    await updatePosterRecord(
+    const updatedMediaIds = await updatePosterRecord(
       uid,
       existing,
       input,
@@ -320,6 +429,24 @@ export default function App() {
       newTicketImage,
       removeTicket,
     );
+    const sanitized = sanitizePosterInput(input);
+    const mergedUpdated: PosterRecord = {
+      ...existing,
+      ...sanitized,
+      posterMediaId: updatedMediaIds.posterMediaId,
+      posterThumbId: updatedMediaIds.posterThumbId,
+      ticketMediaId: updatedMediaIds.ticketMediaId,
+    };
+    if (isOnline && albums.some((a) => a.shareEnabled && a.posterIds.includes(existing.id))) {
+      const imageChanged = Boolean(newPosterImages);
+      syncAlbumsAfterPosterUpdate(
+        uid,
+        albums,
+        mergedUpdated,
+        postersById,
+        imageChanged,
+      ).catch(() => {});
+    }
     setEditingPosterId(null);
     setSelectedPosterId(existing.id);
     showToast(isOnline ? '已儲存變更' : '已暫存在本機，連線後自動同步');
@@ -328,6 +455,9 @@ export default function App() {
   const handleDeletePoster = async (poster: PosterRecord) => {
     if (!uid) return;
     await deletePosterRecord(uid, poster);
+    if (albums.some((a) => a.posterIds.includes(poster.id) || a.coverPosterId === poster.id)) {
+      cleanupAlbumsAfterPosterDelete(uid, albums, poster.id, postersById).catch(() => {});
+    }
     setSelectedPosterId(null);
     setEditingPosterId(null);
     showToast(isOnline ? '已刪除海報紀錄' : '已於本機刪除，連線後同步');
@@ -368,6 +498,67 @@ export default function App() {
     setActiveTab('add');
   };
 
+  const handleCreateAlbum = async (
+    input: AlbumFormInput,
+    initialPosterIds: string[],
+  ) => {
+    if (!uid) return;
+    const newId = await createAlbumRecord(uid, input, initialPosterIds);
+    setSelectedAlbumId(newId);
+    showToast('已建立海報冊');
+  };
+
+  const handleUpdateAlbum = async (
+    album: AlbumRecord,
+    updates: {
+      title?: string;
+      description?: string;
+      coverPosterId?: string;
+      posterIds?: string[];
+    },
+  ) => {
+    if (!uid) return;
+    await updateAlbumRecord(uid, album, updates, postersById);
+  };
+
+  const handleDeleteAlbum = async (album: AlbumRecord) => {
+    if (!uid) return;
+    await deleteAlbumRecord(uid, album);
+    setSelectedAlbumId(null);
+    showToast('已刪除海報冊（原海報收藏未受影響）');
+  };
+
+  const handleEnableAlbumShare = async (album: AlbumRecord) => {
+    if (!uid) throw new Error('尚未登入');
+    return enableAlbumShare(uid, album, postersById);
+  };
+
+  const handleDisableAlbumShare = async (album: AlbumRecord) => {
+    if (!uid) return;
+    await disableAlbumShare(uid, album);
+  };
+
+  const handleSyncAlbumShare = async (album: AlbumRecord) => {
+    if (!uid) return;
+    await syncSharedAlbumCopy(uid, album, postersById);
+  };
+
+  // Public shared album route renders BEFORE login gate so guests need no account
+  if (shareRoute.active) {
+    return (
+      <PublicAlbumView
+        shareCode={shareRoute.code}
+        invalidFormat={shareRoute.invalid}
+        isDark={isDark}
+        onToggleTheme={toggleTheme}
+        onGoHome={() => {
+          clearShareHash();
+          setShareRoute({ active: false, code: null, invalid: false });
+        }}
+      />
+    );
+  }
+
   if (!authReady) {
     return (
       <div className="min-h-dvh flex items-center justify-center bg-[#f6f5f0] dark:bg-[#0c0d10] text-[#5b5b63] dark:text-[#a1a3ad]">
@@ -390,8 +581,9 @@ export default function App() {
 
   const isEditing = Boolean(editingPoster);
   const isViewingDetail = Boolean(selectedPoster) && !isEditing;
-  const isAdding = activeTab === 'add' && !isEditing && !isViewingDetail;
-  const showNav = !isAdding && !isEditing && !isViewingDetail;
+  const isViewingAlbum = Boolean(selectedAlbum) && !isEditing && !isViewingDetail;
+  const isAdding = activeTab === 'add' && !isEditing && !isViewingDetail && !isViewingAlbum;
+  const showNav = !isAdding && !isEditing && !isViewingDetail && !isViewingAlbum;
 
   return (
     <div className="min-h-dvh bg-[#f6f5f0] dark:bg-[#0c0d10] text-[#18181b] dark:text-[#f4f3ef] md:flex">
@@ -446,6 +638,19 @@ export default function App() {
           </button>
 
           <div className="my-3 border-t border-black/8 dark:border-white/8" />
+
+          <button
+            type="button"
+            onClick={() => navigateTo('lists', 'albums')}
+            className={`w-full min-h-[42px] flex items-center gap-3 px-3 rounded-xl text-sm font-medium transition-colors ${
+              ((activeTab === 'lists' && listsSubTab === 'albums' && showNav) || isViewingAlbum)
+                ? 'bg-black/8 dark:bg-white/10 text-[#9a6d14] dark:text-[#d9a441]'
+                : 'text-[#5b5b63] dark:text-[#a1a3ad] hover:bg-black/5 dark:hover:bg-white/5'
+            }`}
+          >
+            <BookOpen className="w-4 h-4" />
+            <span>海報冊</span>
+          </button>
 
           <button
             type="button"
@@ -526,6 +731,21 @@ export default function App() {
             onDelete={handleDeletePoster}
             onToggleTrade={handleToggleTrade}
           />
+        ) : isViewingAlbum && selectedAlbum ? (
+          <AlbumDetailView
+            uid={uid}
+            album={selectedAlbum}
+            posters={posters}
+            isOnline={isOnline}
+            onBack={() => setSelectedAlbumId(null)}
+            onUpdateAlbum={handleUpdateAlbum}
+            onDeleteAlbum={handleDeleteAlbum}
+            onEnableShare={handleEnableAlbumShare}
+            onDisableShare={handleDisableAlbumShare}
+            onSyncShare={handleSyncAlbumShare}
+            onOpenPoster={(p) => setSelectedPosterId(p.id)}
+            onNotify={showToast}
+          />
         ) : isAdding ? (
           <PosterForm
             key={convertingWish ? convertingWish.id : 'new-poster'}
@@ -559,17 +779,22 @@ export default function App() {
             uid={uid}
             subTab={listsSubTab}
             onChangeSubTab={setListsSubTab}
+            albums={albums}
+            loadingAlbums={loadingAlbums}
             wishlist={wishlist}
             loadingWishlist={loadingWishlist}
             posters={posters}
             cinemaSuggestions={cinemaSuggestions}
             isDark={isDark}
+            onCreateAlbum={handleCreateAlbum}
+            onSelectAlbum={(a) => setSelectedAlbumId(a.id)}
             onCreateWish={handleCreateWish}
             onUpdateWish={handleUpdateWish}
             onDeleteWish={handleDeleteWish}
             onConvertWish={handleConvertWish}
             onSelectPoster={(p) => setSelectedPosterId(p.id)}
             onToggleTrade={handleToggleTrade}
+            onNotify={showToast}
           />
         ) : activeTab === 'stats' ? (
           <StatsView posters={posters} />

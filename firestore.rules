@@ -141,6 +141,107 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidShareCode(code) {
+      return code is string && code.size() >= 16 && code.size() <= 64 && code.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidOptionalShareCode(code) {
+      return code is string && (code == '' || isValidShareCode(code));
+    }
+
+    function isValidPosterAlbum(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'description', 'coverPosterId',
+          'posterIds', 'shareEnabled', 'shareCode', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'description', 'coverPosterId',
+          'posterIds', 'shareEnabled', 'shareCode', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.description is string && data.description.size() <= 500
+        && isValidOptionalId(data.coverPosterId)
+        && data.posterIds is list && data.posterIds.size() <= 100
+        && (data.posterIds.size() == 0 || (data.posterIds[0] is string && isValidId(data.posterIds[0])))
+        && data.shareEnabled is bool
+        && isValidOptionalShareCode(data.shareCode)
+        && (data.shareEnabled == false || isValidShareCode(data.shareCode))
+        && (data.shareEnabled == true || data.shareCode == '')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSharedAlbumOwner(data) {
+      return data.keys().hasAll(['ownerId', 'albumId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'albumId', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+        && isValidId(data.albumId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSharedAlbum(data) {
+      return data.keys().hasAll(['title', 'description', 'coverItemId', 'itemCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'description', 'coverItemId', 'itemCount', 'createdAt', 'updatedAt'])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.description is string && data.description.size() <= 500
+        && isValidOptionalId(data.coverItemId)
+        && data.itemCount is int && data.itemCount >= 0 && data.itemCount <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSharedAlbumItem(data) {
+      return data.keys().hasAll([
+          'order', 'title', 'version', 'size',
+          'thumbMimeType', 'thumbDataUrl', 'thumbSizeBytes', 'hasFullMedia',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'order', 'title', 'version', 'size',
+          'thumbMimeType', 'thumbDataUrl', 'thumbSizeBytes', 'hasFullMedia',
+          'createdAt', 'updatedAt'
+        ])
+        && data.order is int && data.order >= 0 && data.order <= 999
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.version is string && data.version.size() <= 80
+        && data.size is string && data.size.size() <= 40
+        && data.thumbMimeType is string && data.thumbMimeType.size() <= 24
+        && data.thumbMimeType in ['image/webp', 'image/jpeg', '']
+        && data.thumbDataUrl is string && data.thumbDataUrl.size() <= 750000
+        && data.thumbSizeBytes is int && data.thumbSizeBytes >= 0 && data.thumbSizeBytes <= 750000
+        && data.thumbSizeBytes == data.thumbDataUrl.size()
+        && (
+          (data.thumbDataUrl == '' && data.thumbMimeType == '')
+          || (
+            data.thumbDataUrl.size() >= 30
+            && (
+              (data.thumbMimeType == 'image/webp' && data.thumbDataUrl[0:23] == 'data:image/webp;base64,')
+              || (data.thumbMimeType == 'image/jpeg' && data.thumbDataUrl[0:23] == 'data:image/jpeg;base64,')
+            )
+          )
+        )
+        && data.hasFullMedia is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSharedAlbumMedia(data) {
+      return data.keys().hasAll(['mimeType', 'dataUrl', 'sizeBytes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['mimeType', 'dataUrl', 'sizeBytes', 'createdAt', 'updatedAt'])
+        && data.mimeType is string && data.mimeType.size() <= 24 && data.mimeType in ['image/webp', 'image/jpeg']
+        && data.dataUrl is string && data.dataUrl.size() >= 30 && data.dataUrl.size() <= 750000
+        && (
+          (data.mimeType == 'image/webp' && data.dataUrl[0:23] == 'data:image/webp;base64,')
+          || (data.mimeType == 'image/jpeg' && data.dataUrl[0:23] == 'data:image/jpeg;base64,')
+        )
+        && data.sizeBytes is int && data.sizeBytes >= 1 && data.sizeBytes <= 750000
+        && data.sizeBytes == data.dataUrl.size()
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     match /users/{userId} {
       // PII isolated: owner-only get, never list
       allow get: if isValidId(userId) && isOwner(userId);
@@ -273,6 +374,161 @@ service cloud.firestore {
 
         allow delete: if isValidId(userId) && isValidId(wishId) && isVerifiedOwner(userId)
           && existing().ownerId == request.auth.uid;
+      }
+
+      match /albums/{albumId} {
+        allow get: if isValidId(userId) && isValidId(albumId) && isOwner(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(albumId)
+          && isVerifiedOwner(userId)
+          && isValidPosterAlbum(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId)
+          && isValidId(albumId)
+          && isVerifiedOwner(userId)
+          && isValidPosterAlbum(incoming(), userId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'coverPosterId', 'posterIds',
+              'shareEnabled', 'shareCode', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isValidId(userId) && isValidId(albumId) && isVerifiedOwner(userId)
+          && existing().ownerId == request.auth.uid;
+      }
+    }
+
+    // Owner-only mapping binding a share code to its owner UID
+    // (keeps public /sharedAlbums documents completely free of account identifiers)
+    match /sharedAlbumOwners/{shareCode} {
+      allow get: if isValidShareCode(shareCode)
+        && isSignedIn()
+        && existing().ownerId == request.auth.uid;
+      allow list: if false;
+
+      allow create: if isValidShareCode(shareCode)
+        && isVerified()
+        && isValidSharedAlbumOwner(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/albums/$(incoming().albumId));
+
+      allow update: if false;
+
+      allow delete: if isValidShareCode(shareCode)
+        && isVerified()
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // Public read-only sanitized copies (get by shareCode only, never list)
+    match /sharedAlbums/{shareCode} {
+      allow get: if isValidShareCode(shareCode);
+      allow list: if false;
+
+      allow create: if isValidShareCode(shareCode)
+        && isVerified()
+        && isValidSharedAlbum(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/sharedAlbumOwners/$(shareCode))
+        && getAfter(/databases/$(database)/documents/sharedAlbumOwners/$(shareCode)).data.ownerId == request.auth.uid;
+
+      allow update: if isValidShareCode(shareCode)
+        && isVerified()
+        && isValidSharedAlbum(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/sharedAlbumOwners/$(shareCode))
+        && get(/databases/$(database)/documents/sharedAlbumOwners/$(shareCode)).data.ownerId == request.auth.uid;
+
+      allow delete: if isValidShareCode(shareCode)
+        && isVerified()
+        && exists(/databases/$(database)/documents/sharedAlbumOwners/$(shareCode))
+        && get(/databases/$(database)/documents/sharedAlbumOwners/$(shareCode)).data.ownerId == request.auth.uid;
+
+      match /items/{itemId} {
+        allow get: if isValidShareCode(shareCode)
+          && isValidId(itemId)
+          && exists(/databases/$(database)/documents/sharedAlbums/$(shareCode));
+
+        // Scoped list for a single shared album only; parent doc must exist
+        allow list: if isValidShareCode(shareCode)
+          && exists(/databases/$(database)/documents/sharedAlbums/$(shareCode));
+
+        allow create: if isValidShareCode(shareCode)
+          && isValidId(itemId)
+          && isVerified()
+          && isValidSharedAlbumItem(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/sharedAlbumOwners/$(shareCode))
+          && getAfter(/databases/$(database)/documents/sharedAlbumOwners/$(shareCode)).data.ownerId == request.auth.uid;
+
+        allow update: if isValidShareCode(shareCode)
+          && isValidId(itemId)
+          && isVerified()
+          && isValidSharedAlbumItem(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/sharedAlbumOwners/$(shareCode))
+          && get(/databases/$(database)/documents/sharedAlbumOwners/$(shareCode)).data.ownerId == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'order', 'title', 'version', 'size',
+            'thumbMimeType', 'thumbDataUrl', 'thumbSizeBytes', 'hasFullMedia', 'updatedAt'
+          ]);
+
+        allow delete: if isValidShareCode(shareCode)
+          && isValidId(itemId)
+          && isVerified()
+          && exists(/databases/$(database)/documents/sharedAlbumOwners/$(shareCode))
+          && get(/databases/$(database)/documents/sharedAlbumOwners/$(shareCode)).data.ownerId == request.auth.uid;
+      }
+
+      match /media/{itemId} {
+        allow get: if isValidShareCode(shareCode)
+          && isValidId(itemId)
+          && exists(/databases/$(database)/documents/sharedAlbums/$(shareCode));
+
+        // Never allow bulk enumeration of full-resolution media blobs
+        allow list: if false;
+
+        allow create: if isValidShareCode(shareCode)
+          && isValidId(itemId)
+          && isVerified()
+          && isValidSharedAlbumMedia(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/sharedAlbumOwners/$(shareCode))
+          && getAfter(/databases/$(database)/documents/sharedAlbumOwners/$(shareCode)).data.ownerId == request.auth.uid;
+
+        allow update: if isValidShareCode(shareCode)
+          && isValidId(itemId)
+          && isVerified()
+          && isValidSharedAlbumMedia(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/sharedAlbumOwners/$(shareCode))
+          && get(/databases/$(database)/documents/sharedAlbumOwners/$(shareCode)).data.ownerId == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'mimeType', 'dataUrl', 'sizeBytes', 'updatedAt'
+          ]);
+
+        allow delete: if isValidShareCode(shareCode)
+          && isValidId(itemId)
+          && isVerified()
+          && exists(/databases/$(database)/documents/sharedAlbumOwners/$(shareCode))
+          && get(/databases/$(database)/documents/sharedAlbumOwners/$(shareCode)).data.ownerId == request.auth.uid;
       }
     }
   }

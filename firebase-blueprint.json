@@ -317,6 +317,222 @@
         }
       },
       "required": ["ownerId", "title", "bonusStartDate", "cinema", "notes", "createdAt", "updatedAt"]
+    },
+    "PosterAlbum": {
+      "title": "PosterAlbum",
+      "description": "Private movie poster album referencing existing poster IDs without duplicating or owning them.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the album owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Album title.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional album description.",
+          "maxLength": 500
+        },
+        "coverPosterId": {
+          "type": "string",
+          "description": "Optional referenced poster ID used as cover.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]*$"
+        },
+        "posterIds": {
+          "type": "array",
+          "description": "Ordered list of referenced poster document IDs (max 100)."
+        },
+        "shareEnabled": {
+          "type": "boolean",
+          "description": "Whether public read-only sharing is enabled (default false)."
+        },
+        "shareCode": {
+          "type": "string",
+          "description": "Unguessable share code when enabled, or empty string when disabled.",
+          "maxLength": 64,
+          "pattern": "^([a-zA-Z0-9_\\-]{16,64})?$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when album was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when album was last updated."
+        }
+      },
+      "required": ["ownerId", "title", "description", "coverPosterId", "posterIds", "shareEnabled", "shareCode", "createdAt", "updatedAt"]
+    },
+    "SharedAlbumOwner": {
+      "title": "SharedAlbumOwner",
+      "description": "Private ownership mapping for a shared album code so the public copy contains zero account identifiers.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "albumId": {
+          "type": "string",
+          "description": "Source album document ID under users/{ownerId}/albums.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when sharing was enabled."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when ownership record was updated."
+        }
+      },
+      "required": ["ownerId", "albumId", "createdAt", "updatedAt"]
+    },
+    "SharedAlbum": {
+      "title": "SharedAlbum",
+      "description": "Sanitized public read-only copy of an album header containing no owner or account data.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Album title.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "description": "Album description.",
+          "maxLength": 500
+        },
+        "coverItemId": {
+          "type": "string",
+          "description": "Optional poster item ID used as cover.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]*$"
+        },
+        "itemCount": {
+          "type": "integer",
+          "description": "Number of posters in this shared album (0 to 100)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when published."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last synced."
+        }
+      },
+      "required": ["title", "description", "coverItemId", "itemCount", "createdAt", "updatedAt"]
+    },
+    "SharedAlbumItem": {
+      "title": "SharedAlbumItem",
+      "description": "Sanitized public poster entry exposing only title, version, size, display order, and thumbnail.",
+      "type": "object",
+      "properties": {
+        "order": {
+          "type": "integer",
+          "description": "Display order index (0 to 999)."
+        },
+        "title": {
+          "type": "string",
+          "description": "Movie title.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "version": {
+          "type": "string",
+          "description": "Poster version.",
+          "maxLength": 80
+        },
+        "size": {
+          "type": "string",
+          "description": "Poster size.",
+          "maxLength": 40
+        },
+        "thumbMimeType": {
+          "type": "string",
+          "description": "Thumbnail MIME type or empty string.",
+          "enum": ["image/webp", "image/jpeg", ""],
+          "maxLength": 24
+        },
+        "thumbDataUrl": {
+          "type": "string",
+          "description": "Compressed thumbnail base64 data URL or empty string.",
+          "maxLength": 750000
+        },
+        "thumbSizeBytes": {
+          "type": "integer",
+          "description": "Character length of thumbDataUrl."
+        },
+        "hasFullMedia": {
+          "type": "boolean",
+          "description": "Whether a full-resolution copy exists under media subcollection."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when published."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last synced."
+        }
+      },
+      "required": ["order", "title", "version", "size", "thumbMimeType", "thumbDataUrl", "thumbSizeBytes", "hasFullMedia", "createdAt", "updatedAt"]
+    },
+    "SharedAlbumMedia": {
+      "title": "SharedAlbumMedia",
+      "description": "Compressed full-resolution poster copy for a shared album item (no ticket or account data).",
+      "type": "object",
+      "properties": {
+        "mimeType": {
+          "type": "string",
+          "description": "Compressed image MIME type.",
+          "enum": ["image/webp", "image/jpeg"],
+          "maxLength": 24
+        },
+        "dataUrl": {
+          "type": "string",
+          "description": "Base64 data URL capped under Firestore document limit.",
+          "minLength": 30,
+          "maxLength": 750000
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "description": "Character length of dataUrl."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when published."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last synced."
+        }
+      },
+      "required": ["mimeType", "dataUrl", "sizeBytes", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -335,6 +551,26 @@
     "/users/{userId}/wishlist/{wishId}": {
       "schema": { "$ref": "WishlistItem" },
       "description": "Personal wishlist of upcoming movie posters and bonus items."
+    },
+    "/users/{userId}/albums/{albumId}": {
+      "schema": { "$ref": "PosterAlbum" },
+      "description": "Private movie poster albums owned by userId referencing existing poster IDs."
+    },
+    "/sharedAlbumOwners/{shareCode}": {
+      "schema": { "$ref": "SharedAlbumOwner" },
+      "description": "Owner-only access record binding a share code to its owner UID without leaking account data into public docs."
+    },
+    "/sharedAlbums/{shareCode}": {
+      "schema": { "$ref": "SharedAlbum" },
+      "description": "Sanitized public read-only album copy (get by shareCode only, never list)."
+    },
+    "/sharedAlbums/{shareCode}/items/{itemId}": {
+      "schema": { "$ref": "SharedAlbumItem" },
+      "description": "Sanitized public poster entries inside a shared album (only title, version, size, thumbnail)."
+    },
+    "/sharedAlbums/{shareCode}/media/{itemId}": {
+      "schema": { "$ref": "SharedAlbumMedia" },
+      "description": "Full-resolution compressed poster image copy for a shared album item (get only, never list)."
     }
   }
 }

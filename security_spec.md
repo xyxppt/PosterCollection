@@ -23,3 +23,18 @@
 10. **Client-forged timestamp**: User A sends a hardcoded past `updatedAt` instead of `request.time`.
 11. **Oversized media / MIME poisoning**: User A writes `dataUrl` of `data:text/html;base64,...` or length `> 750000`.
 12. **Orphaned poster / ID poisoning**: User A creates a poster whose ID contains invalid chars/length `> 128`, or references a non-existent `posterMediaId`.
+
+## 3. Poster Album Sharing Invariants (Additive)
+
+1. **Non-destructive references**: `/users/{userId}/albums/{albumId}` stores only `posterIds` references (`<= 100`). Deleting or removing posters from an album never affects `/users/{userId}/posters` or `/users/{userId}/media`.
+2. **Zero-account-data public copy**: Public documents under `/sharedAlbums/{shareCode}` contain NO `ownerId`, `email`, `displayName`, `photoURL`, or `albumId`. Ownership is enforced strictly via the owner-only `/sharedAlbumOwners/{shareCode}` collection.
+3. **Strict public allowlist**: `/sharedAlbums/{shareCode}/items/{itemId}` exposes ONLY `order`, `title`, `version`, `size`, thumbnail fields, and `hasFullMedia`. Private fields (`cost`, `storageLocation`, `notes`, `companions`, `acquiredDate`, `cinema`, `ticketMediaId`, `forTrade`, `tradeNote`) are strictly rejected by `hasOnly(...)`.
+4. **No enumeration**: `allow list` is `false` on `/sharedAlbums`, `/sharedAlbumOwners`, and `/sharedAlbums/{shareCode}/media`. Only `get` by unguessable `shareCode` (16–64 URL-safe chars) is permitted.
+5. **Instant revocation**: Disabling sharing deletes `/sharedAlbums/{shareCode}`, its `items`/`media` subcollections, and `/sharedAlbumOwners/{shareCode}`. Because `items` and `media` reads check `exists(/databases/$(database)/documents/sharedAlbums/$(shareCode))`, revoked links fail immediately.
+6. **Additional Dirty Dozen Cases (Albums)**:
+   - Unauthenticated `list` on `/sharedAlbums` -> DENIED.
+   - Unauthenticated `write`/`delete` on `/sharedAlbums/{code}` -> DENIED.
+   - User B modifying/deleting User A's `/sharedAlbums/{code}` or `/sharedAlbumOwners/{code}` -> DENIED.
+   - Injecting `cost`, `cinema`, `notes`, `ownerId`, or `ticketMediaId` into `/sharedAlbums/{code}/items/{id}` -> DENIED.
+   - Reading `/sharedAlbums/{code}/items/{id}` or `media/{id}` after parent `/sharedAlbums/{code}` is deleted -> DENIED.
+   - Creating a `/users/{userA}/albums/{id}` with `posterIds.size() > 100` or invalid `shareCode` length `< 16` -> DENIED.

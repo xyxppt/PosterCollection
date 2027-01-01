@@ -170,7 +170,62 @@ export type SortOption =
 export type WallViewMode = 'grid' | 'list';
 
 export type AppTab = 'wall' | 'timeline' | 'add' | 'lists' | 'stats' | 'settings';
-export type ListsSubTab = 'wishlist' | 'exchange';
+export type ListsSubTab = 'albums' | 'wishlist' | 'exchange';
+
+export const ALBUM_LIMITS = {
+  title: 80,
+  description: 500,
+  maxPosters: 100,
+  shareCodeMin: 16,
+  shareCodeMax: 64,
+} as const;
+
+export const SHARE_CODE_PATTERN = /^[a-zA-Z0-9_\-]{16,64}$/;
+
+export interface AlbumRecord {
+  id: string;
+  ownerId: string;
+  title: string;
+  description: string;
+  coverPosterId: string;
+  posterIds: string[];
+  shareEnabled: boolean;
+  shareCode: string;
+  createdAt: unknown;
+  updatedAt: unknown;
+  hasPendingWrites?: boolean;
+}
+
+export interface AlbumFormInput {
+  title: string;
+  description: string;
+  coverPosterId: string;
+}
+
+export interface SharedAlbumHeader {
+  title: string;
+  description: string;
+  coverItemId: string;
+  itemCount: number;
+  updatedAt: unknown;
+}
+
+export interface SharedAlbumItemRecord {
+  id: string;
+  order: number;
+  title: string;
+  version: string;
+  size: string;
+  thumbMimeType: 'image/webp' | 'image/jpeg' | '';
+  thumbDataUrl: string;
+  thumbSizeBytes: number;
+  hasFullMedia: boolean;
+}
+
+export interface SharedAlbumViewData {
+  album: SharedAlbumHeader;
+  items: SharedAlbumItemRecord[];
+}
 
 export function normalizeMovieTitle(title: string): string {
   return title.trim().replace(/\s+/g, ' ').toLowerCase().slice(0, FIELD_LIMITS.title);
@@ -232,6 +287,16 @@ export function sanitizeWishlistInput(raw: WishlistFormInput) {
     cinema: raw.cinema.trim().slice(0, FIELD_LIMITS.cinema),
     notes: raw.notes.trim().slice(0, FIELD_LIMITS.wishNotes),
   };
+}
+
+export function sanitizeAlbumInput(raw: AlbumFormInput) {
+  const title = raw.title.trim().slice(0, ALBUM_LIMITS.title);
+  const description = raw.description.trim().slice(0, ALBUM_LIMITS.description);
+  const coverPosterId =
+    raw.coverPosterId && ID_PATTERN.test(raw.coverPosterId)
+      ? raw.coverPosterId.slice(0, 128)
+      : '';
+  return { title, description, coverPosterId };
 }
 
 export function formatCurrency(amount: number): string {

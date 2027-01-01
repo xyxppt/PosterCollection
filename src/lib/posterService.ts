@@ -236,7 +236,11 @@ export async function updatePosterRecord(
   newPosterImages: { poster: CompressedImage; thumb: CompressedImage } | null,
   newTicketImage: CompressedImage | null,
   removeTicket: boolean,
-): Promise<void> {
+): Promise<{
+  posterMediaId: string;
+  posterThumbId: string;
+  ticketMediaId: string;
+}> {
   const sanitized = sanitizePosterInput(rawInput);
   if (!sanitized.title) {
     throw new Error('請輸入片名。');
@@ -333,6 +337,11 @@ export async function updatePosterRecord(
 
   try {
     await batch.commit();
+    return {
+      posterMediaId: nextPosterMediaId,
+      posterThumbId: nextPosterThumbId,
+      ticketMediaId: nextTicketMediaId,
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `users/${uid}/posters/${existing.id}`);
   }
