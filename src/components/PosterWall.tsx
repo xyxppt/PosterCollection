@@ -1,8 +1,13 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookPlus,
+  Check,
+  CheckCheck,
+  CheckSquare,
   CloudUpload,
   Download,
   Film,
+  FolderPlus,
   LayoutGrid,
   List,
   Plus,
@@ -14,21 +19,38 @@ import {
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import {
   ACQUIRE_METHODS,
+  ALBUM_LIMITS,
   formatCurrency,
+  type AlbumFormInput,
+  type AlbumRecord,
   type PosterRecord,
   type SortOption,
   type WallViewMode,
 } from '../types/poster';
+import { AddToAlbumModal } from './AddToAlbumModal';
+import { AlbumCreateModal } from './AlbumCreateModal';
 import { MediaImage } from './MediaImage';
 
 interface PosterWallProps {
   uid: string;
   posters: PosterRecord[];
+  albums: AlbumRecord[];
   loading: boolean;
   isOnline: boolean;
   pendingCount: number;
   onSelectPoster: (poster: PosterRecord) => void;
   onAddNew: () => void;
+  onCreateAlbum: (input: AlbumFormInput, initialPosterIds: string[]) => Promise<void>;
+  onUpdateAlbum: (
+    album: AlbumRecord,
+    updates: {
+      title?: string;
+      description?: string;
+      coverPosterId?: string;
+      posterIds?: string[];
+    },
+  ) => Promise<void>;
+  onNotify: (msg: string) => void;
 }
 
 const SORT_LABELS: Record<SortOption, string> = {
@@ -39,14 +61,21 @@ const SORT_LABELS: Record<SortOption, string> = {
   cost_desc: '花費（高到低）',
 };
 
+const LONG_PRESS_MS = 420;
+const MOVE_CANCEL_PX = 10;
+
 export const PosterWall: React.FC<PosterWallProps> = ({
   uid,
   posters,
+  albums,
   loading,
   isOnline,
   pendingCount,
   onSelectPoster,
   onAddNew,
+  onCreateAlbum,
+  onUpdateAlbum,
+  onNotify,
 }) => {
   const { isInstallable, install } = usePWAInstall();
   const [installBannerDismissed, setInstallBannerDismissed] = useState(false);
@@ -59,6 +88,26 @@ export const PosterWall: React.FC<PosterWallProps> = ({
   const [tradeOnly, setTradeOnly] = useState<boolean>(false);
   const [sortBy, setSortBy] = useState<SortOption>('acquired_desc');
   const [viewMode, setViewMode] = useState<WallViewMode>('grid');
+
+  // Multi-select state (entered via long-press or header button)
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [showCreateAlbumModal, setShowCreateAlbumModal] = useState(false);
+  const [showAddToAlbumModal, setShowAddToAlbumModal] = useState(false);
+
+  const pressTimerRef = useRef<number | null>(null);
+  const pressStartPosRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressNextClickRef = useRef(false);
+
+  const clearPressTimer = () => {
+    if (pressTimerRef.current !== null) {
+      window.clearTimeout(pressTimerRef.current);
+      pressTimerRef.current = null;
+    }
+    pressStartPosRef.current = null;
+  };
+
+  useEffect(() => clearPressTimer, []);
 
   const cinemaOptions = useMemo(
     () =>
@@ -134,6 +183,107 @@ export const PosterWall: React.FC<PosterWallProps> = ({
     [filteredPosters],
   );
 
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+
+  const albumCountByPosterId = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const album of albums) {
+      const seen = new Set(album.posterIds);
+      for (const id of seen) {
+        counts.set(id, (counts.get(id) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [albums]);
+
+  const allFilteredSelected =
+    filteredPosters.length > 0 && filteredPosters.every((p) => selectedSet.has(p.id));
+
+  const exitSelectMode = () => {
+    clearPressTimer();
+    setSelectMode(false);
+    setSelectedIds([]);
+  };
+
+  const toggleSelected = (posterId: string) => {
+    setSelectedIds((prev) => {
+      if (prev.includes(posterId)) {
+        return prev.filter((id) => id !== posterId);
+      }
+      if (prev.length >= ALBUM_LIMITS.maxPosters) {
+        onNotify(`一次最多可選 ${ALBUM_LIMITS.maxPosters} 張海報`);
+        return prev;
+      }
+      return [...prev, posterId];
+    });
+  };
+
+  const handleToggleSelectAllFiltered = () => {
+    if (filteredPosters.length === 0) return;
+    if (allFilteredSelected) {
+      const filteredIdSet = new Set(filteredPosters.map((p) => p.id));
+      setSelectedIds((prev) => prev.filter((id) => !filteredIdSet.has(id)));
+      return;
+    }
+    setSelectedIds((prev) => {
+      const prevSet = new Set(prev);
+      const next = [...prev];
+      let added = 0;
+      let capped = false;
+      for (const p of filteredPosters) {
+        if (prevSet.has(p.id)) continue;
+        if (next.length >= ALBUM_LIMITS.maxPosters) {
+          capped = true;
+          break;
+        }
+        next.push(p.id);
+        added++;
+      }
+      if (capped) {
+        onNotify(`已達上限 ${ALBUM_LIMITS.maxPosters} 張（本次加入 ${added} 張）`);
+      }
+      return next;
+    });
+  };
+
+  const handleCardPointerDown = (posterId: string, e: React.PointerEvent) => {
+    if (selectMode) return;
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    clearPressTimer();
+    suppressNextClickRef.current = false;
+    pressStartPosRef.current = { x: e.clientX, y: e.clientY };
+    pressTimerRef.current = window.setTimeout(() => {
+      pressTimerRef.current = null;
+      suppressNextClickRef.current = true;
+      setSelectMode(true);
+      setSelectedIds((prev) => (prev.includes(posterId) ? prev : [...prev, posterId]));
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(18);
+      }
+    }, LONG_PRESS_MS);
+  };
+
+  const handleCardPointerMove = (e: React.PointerEvent) => {
+    if (!pressStartPosRef.current || pressTimerRef.current === null) return;
+    const dx = e.clientX - pressStartPosRef.current.x;
+    const dy = e.clientY - pressStartPosRef.current.y;
+    if (Math.hypot(dx, dy) > MOVE_CANCEL_PX) {
+      clearPressTimer();
+    }
+  };
+
+  const handleCardClick = (poster: PosterRecord) => {
+    if (suppressNextClickRef.current) {
+      suppressNextClickRef.current = false;
+      return;
+    }
+    if (selectMode) {
+      toggleSelected(poster.id);
+      return;
+    }
+    onSelectPoster(poster);
+  };
+
   const resetFilters = () => {
     setQueryText('');
     setMethodFilter('全部');
@@ -143,65 +293,107 @@ export const PosterWall: React.FC<PosterWallProps> = ({
   };
 
   return (
-    <div className="min-h-dvh pb-20 md:pb-10">
+    <div className={`min-h-dvh ${selectMode ? 'pb-40 md:pb-24' : 'pb-20 md:pb-10'}`}>
       {/* Compact Sticky Top Header (48px mobile / 56px desktop) */}
       <header className="sticky top-0 z-30 min-h-12 sm:min-h-14 pt-safe px-4 sm:px-6 flex items-center justify-between gap-2 bg-[#f6f5f0]/92 dark:bg-[#0c0d10]/92 backdrop-blur-md border-b border-black/10 dark:border-white/10">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <h1 className="text-base sm:text-lg font-bold tracking-tight whitespace-nowrap shrink-0">
-            影藏海報
-          </h1>
-          {!isOnline && (
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#9a6d14] dark:text-[#d9a441] whitespace-nowrap shrink-0">
-              <WifiOff className="w-3.5 h-3.5" />
-              <span>離線</span>
-            </span>
-          )}
-          {isOnline && pendingCount > 0 && (
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#9a6d14] dark:text-[#d9a441] whitespace-nowrap shrink-0 tabular-nums">
-              <CloudUpload className="w-3.5 h-3.5" />
-              <span>同步中 {pendingCount}</span>
-            </span>
-          )}
-        </div>
+        {selectMode ? (
+          <>
+            <button
+              type="button"
+              onClick={exitSelectMode}
+              className="min-h-[40px] px-2 -ml-2 rounded-lg text-sm font-semibold text-[#5b5b63] dark:text-[#a1a3ad] hover:bg-black/5 dark:hover:bg-white/8"
+            >
+              取消
+            </button>
 
-        <div className="flex items-center shrink-0">
-          <button
-            type="button"
-            onClick={() => setSearchOpen((v) => !v)}
-            aria-label="搜尋海報"
-            className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full transition-colors ${
-              searchOpen || queryText
-                ? 'text-[#9a6d14] dark:text-[#d9a441] bg-black/5 dark:bg-white/8'
-                : 'text-[#5b5b63] dark:text-[#a1a3ad] hover:bg-black/5 dark:hover:bg-white/5'
-            }`}
-          >
-            <Search className="w-5 h-5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setFiltersOpen((v) => !v)}
-            aria-label="篩選與排序"
-            className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full transition-colors ${
-              filtersOpen || methodFilter !== '全部' || cinemaFilter !== '全部' || yearFilter !== '全部' || tradeOnly
-                ? 'text-[#9a6d14] dark:text-[#d9a441] bg-black/5 dark:bg-white/8'
-                : 'text-[#5b5b63] dark:text-[#a1a3ad] hover:bg-black/5 dark:hover:bg-white/5'
-            }`}
-          >
-            <SlidersHorizontal className="w-5 h-5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode((m) => (m === 'grid' ? 'list' : 'grid'))}
-            aria-label={viewMode === 'grid' ? '切換為清單檢視' : '切換為圖牆檢視'}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-[#5b5b63] dark:text-[#a1a3ad] hover:bg-black/5 dark:hover:bg-white/5"
-          >
-            {viewMode === 'grid' ? (
-              <List className="w-5 h-5" />
-            ) : (
-              <LayoutGrid className="w-5 h-5" />
-            )}
-          </button>
-        </div>
+            <span className="text-sm font-bold tabular-nums">
+              已選 {selectedIds.length} 張
+            </span>
+
+            <button
+              type="button"
+              disabled={filteredPosters.length === 0}
+              onClick={handleToggleSelectAllFiltered}
+              className="min-h-[40px] px-2 -mr-2 rounded-lg inline-flex items-center gap-1 text-xs font-semibold text-[#9a6d14] dark:text-[#d9a441] disabled:opacity-35"
+            >
+              <CheckCheck className="w-4 h-4" />
+              <span>{allFilteredSelected ? '取消全選' : '全選'}</span>
+            </button>
+          </>
+        ) : (
+          <>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <h1 className="text-base sm:text-lg font-bold tracking-tight whitespace-nowrap shrink-0">
+                影藏海報
+              </h1>
+              {!isOnline && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#9a6d14] dark:text-[#d9a441] whitespace-nowrap shrink-0">
+                  <WifiOff className="w-3.5 h-3.5" />
+                  <span>離線</span>
+                </span>
+              )}
+              {isOnline && pendingCount > 0 && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#9a6d14] dark:text-[#d9a441] whitespace-nowrap shrink-0 tabular-nums">
+                  <CloudUpload className="w-3.5 h-3.5" />
+                  <span>同步中 {pendingCount}</span>
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center shrink-0">
+              {posters.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectMode(true);
+                    setSelectedIds([]);
+                  }}
+                  aria-label="多選加入海報冊"
+                  title="多選加入海報冊"
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-[#5b5b63] dark:text-[#a1a3ad] hover:bg-black/5 dark:hover:bg-white/5"
+                >
+                  <CheckSquare className="w-[18px] h-[18px]" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setSearchOpen((v) => !v)}
+                aria-label="搜尋海報"
+                className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full transition-colors ${
+                  searchOpen || queryText
+                    ? 'text-[#9a6d14] dark:text-[#d9a441] bg-black/5 dark:bg-white/8'
+                    : 'text-[#5b5b63] dark:text-[#a1a3ad] hover:bg-black/5 dark:hover:bg-white/5'
+                }`}
+              >
+                <Search className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setFiltersOpen((v) => !v)}
+                aria-label="篩選與排序"
+                className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full transition-colors ${
+                  filtersOpen || methodFilter !== '全部' || cinemaFilter !== '全部' || yearFilter !== '全部' || tradeOnly
+                    ? 'text-[#9a6d14] dark:text-[#d9a441] bg-black/5 dark:bg-white/8'
+                    : 'text-[#5b5b63] dark:text-[#a1a3ad] hover:bg-black/5 dark:hover:bg-white/5'
+                }`}
+              >
+                <SlidersHorizontal className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode((m) => (m === 'grid' ? 'list' : 'grid'))}
+                aria-label={viewMode === 'grid' ? '切換為清單檢視' : '切換為圖牆檢視'}
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-[#5b5b63] dark:text-[#a1a3ad] hover:bg-black/5 dark:hover:bg-white/5"
+              >
+                {viewMode === 'grid' ? (
+                  <List className="w-5 h-5" />
+                ) : (
+                  <LayoutGrid className="w-5 h-5" />
+                )}
+              </button>
+            </div>
+          </>
+        )}
       </header>
 
       <div className="max-w-7xl mx-auto px-3 sm:px-6">
@@ -384,6 +576,7 @@ export const PosterWall: React.FC<PosterWallProps> = ({
           <div className="pt-3 pb-2.5 px-1 flex items-center justify-between gap-3 text-xs text-[#5b5b63] dark:text-[#a1a3ad] tabular-nums">
             <span>
               {hasActiveFilters ? '篩選結果 ' : ''}共 {filteredPosters.length} 筆 · {totalCopies} 張
+              {!selectMode && <span className="hidden sm:inline opacity-70"> · 長按可多選</span>}
             </span>
             {hasActiveFilters && !filtersOpen && (
               <button
@@ -451,22 +644,51 @@ export const PosterWall: React.FC<PosterWallProps> = ({
         {!loading && filteredPosters.length > 0 && viewMode === 'grid' && (
           <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3">
             {filteredPosters.map((poster) => {
+              const checked = selectedSet.has(poster.id);
               const subLine = [poster.weekLabel, poster.format].filter(Boolean).join(' · ')
                 || poster.acquiredDate;
               return (
                 <button
                   key={poster.id}
                   type="button"
-                  onClick={() => onSelectPoster(poster)}
-                  className="group relative aspect-[2/3] w-full overflow-hidden rounded-lg bg-[#e4e1d7] dark:bg-[#15171c] border border-black/8 dark:border-white/8 text-left active:scale-[0.97] transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d9a441]"
+                  onPointerDown={(e) => handleCardPointerDown(poster.id, e)}
+                  onPointerMove={handleCardPointerMove}
+                  onPointerUp={clearPressTimer}
+                  onPointerCancel={clearPressTimer}
+                  onPointerLeave={clearPressTimer}
+                  onContextMenu={(e) => {
+                    if (selectMode || pressTimerRef.current !== null || suppressNextClickRef.current) {
+                      e.preventDefault();
+                    }
+                  }}
+                  onClick={() => handleCardClick(poster)}
+                  className={`group relative aspect-[2/3] w-full overflow-hidden rounded-lg bg-[#e4e1d7] dark:bg-[#15171c] text-left select-none active:scale-[0.97] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d9a441] border-2 ${
+                    selectMode && checked
+                      ? 'border-[#9a6d14] dark:border-[#d9a441] scale-[0.98]'
+                      : 'border-black/8 dark:border-white/8'
+                  }`}
                 >
                   <MediaImage
                     uid={uid}
                     mediaId={poster.posterThumbId || poster.posterMediaId}
                     alt={poster.title}
                     fallbackLabel={poster.title}
-                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                    className={`w-full h-full object-cover transition-transform duration-300 ${
+                      selectMode ? '' : 'group-hover:scale-[1.03]'
+                    }`}
                   />
+
+                  {selectMode && (
+                    <span
+                      className={`absolute top-1.5 left-1.5 w-6 h-6 rounded-full flex items-center justify-center border shadow-xs ${
+                        checked
+                          ? 'bg-[#9a6d14] dark:bg-[#d9a441] border-transparent text-white dark:text-[#0c0d10]'
+                          : 'bg-black/45 border-white/75 text-transparent'
+                      }`}
+                    >
+                      <Check className="w-3.5 h-3.5" strokeWidth={3} />
+                    </span>
+                  )}
 
                   {/* Subtle top-right quantity / trade / pending indicator */}
                   {(poster.quantity > 1 || poster.forTrade || poster.hasPendingWrites) && (
@@ -498,6 +720,7 @@ export const PosterWall: React.FC<PosterWallProps> = ({
         {!loading && filteredPosters.length > 0 && viewMode === 'list' && (
           <div className="divide-y divide-black/10 dark:divide-white/10 border-t border-black/10 dark:border-white/10">
             {filteredPosters.map((poster) => {
+              const checked = selectedSet.has(poster.id);
               const metaParts = [
                 poster.acquiredDate,
                 poster.acquireMethod || null,
@@ -509,9 +732,34 @@ export const PosterWall: React.FC<PosterWallProps> = ({
                 <button
                   key={poster.id}
                   type="button"
-                  onClick={() => onSelectPoster(poster)}
-                  className="w-full py-3 px-1 flex items-center gap-3.5 text-left hover:bg-black/[0.03] dark:hover:bg-white/[0.03] transition-colors"
+                  onPointerDown={(e) => handleCardPointerDown(poster.id, e)}
+                  onPointerMove={handleCardPointerMove}
+                  onPointerUp={clearPressTimer}
+                  onPointerCancel={clearPressTimer}
+                  onPointerLeave={clearPressTimer}
+                  onContextMenu={(e) => {
+                    if (selectMode || pressTimerRef.current !== null || suppressNextClickRef.current) {
+                      e.preventDefault();
+                    }
+                  }}
+                  onClick={() => handleCardClick(poster)}
+                  className={`w-full py-3 px-1 flex items-center gap-3.5 text-left select-none transition-colors ${
+                    selectMode && checked
+                      ? 'bg-[#9a6d14]/10 dark:bg-[#d9a441]/12'
+                      : 'hover:bg-black/[0.03] dark:hover:bg-white/[0.03]'
+                  }`}
                 >
+                  {selectMode && (
+                    <span
+                      className={`w-6 h-6 rounded-full flex items-center justify-center border shrink-0 ${
+                        checked
+                          ? 'bg-[#9a6d14] dark:bg-[#d9a441] border-transparent text-white dark:text-[#0c0d10]'
+                          : 'border-black/25 dark:border-white/35 text-transparent'
+                      }`}
+                    >
+                      <Check className="w-3.5 h-3.5" strokeWidth={3} />
+                    </span>
+                  )}
                   <div className="w-12 aspect-[2/3] rounded-md overflow-hidden bg-[#e4e1d7] dark:bg-[#15171c] shrink-0 border border-black/8 dark:border-white/8">
                     <MediaImage
                       uid={uid}
@@ -545,6 +793,73 @@ export const PosterWall: React.FC<PosterWallProps> = ({
           </div>
         )}
       </div>
+
+      {/* Floating Multi-Select Action Bar */}
+      {selectMode && (
+        <div className="fixed inset-x-0 bottom-[calc(60px+env(safe-area-inset-bottom)+8px)] md:bottom-6 z-40 px-3 sm:px-6 pointer-events-none">
+          <div className="max-w-md mx-auto pointer-events-auto rounded-2xl bg-[#18181b]/95 dark:bg-[#1d2027]/95 text-white backdrop-blur-md border border-white/15 shadow-xl p-2.5 grid grid-cols-2 gap-2 animate-slide-up">
+            <button
+              type="button"
+              disabled={selectedIds.length === 0}
+              onClick={() => setShowCreateAlbumModal(true)}
+              className="min-h-[42px] px-3 rounded-xl bg-[#d9a441] text-[#0c0d10] text-xs font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 active:scale-[0.98] transition-transform"
+            >
+              <BookPlus className="w-4 h-4 shrink-0" />
+              <span>建立海報冊</span>
+            </button>
+            <button
+              type="button"
+              disabled={selectedIds.length === 0}
+              onClick={() => setShowAddToAlbumModal(true)}
+              className="min-h-[42px] px-3 rounded-xl bg-white/12 hover:bg-white/18 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 active:scale-[0.98] transition-transform"
+            >
+              <FolderPlus className="w-4 h-4 shrink-0" />
+              <span>加入現有海報冊</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Create Album Modal (pre-filled with selected posters) */}
+      {showCreateAlbumModal && (
+        <AlbumCreateModal
+          uid={uid}
+          posters={posters}
+          initialPosterIds={selectedIds}
+          albumCountByPosterId={albumCountByPosterId}
+          onClose={() => setShowCreateAlbumModal(false)}
+          onCreate={async (input, ids) => {
+            await onCreateAlbum(input, ids);
+            exitSelectMode();
+          }}
+          onNotify={onNotify}
+        />
+      )}
+
+      {/* Add to Existing Album Modal */}
+      {showAddToAlbumModal && (
+        <AddToAlbumModal
+          uid={uid}
+          albums={albums}
+          posters={posters}
+          selectedPosterIds={selectedIds}
+          onClose={() => setShowAddToAlbumModal(false)}
+          onAddToAlbum={async (album, mergedPosterIds) => {
+            const nextCover = album.coverPosterId || mergedPosterIds[0] || '';
+            await onUpdateAlbum(album, {
+              posterIds: mergedPosterIds,
+              coverPosterId: nextCover,
+            });
+            exitSelectMode();
+            return mergedPosterIds.length - album.posterIds.length;
+          }}
+          onCreateNewFromSelection={() => {
+            setShowAddToAlbumModal(false);
+            setShowCreateAlbumModal(true);
+          }}
+          onNotify={onNotify}
+        />
+      )}
     </div>
   );
 };

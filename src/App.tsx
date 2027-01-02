@@ -525,6 +525,8 @@ export default function App() {
   ) => {
     if (!uid) return;
     const newId = await createAlbumRecord(uid, input, initialPosterIds);
+    setListsSubTab('albums');
+    setActiveTab('lists');
     setSelectedAlbumId(newId);
     showToast('已建立海報冊');
   };
@@ -755,6 +757,7 @@ export default function App() {
           <AlbumDetailView
             uid={uid}
             album={selectedAlbum}
+            allAlbums={albums}
             posters={posters}
             isOnline={isOnline}
             onBack={() => setSelectedAlbumId(null)}
@@ -837,11 +840,15 @@ export default function App() {
           <PosterWall
             uid={uid}
             posters={posters}
+            albums={albums}
             loading={loadingPosters}
             isOnline={isOnline}
             pendingCount={pendingCount}
             onSelectPoster={(p) => setSelectedPosterId(p.id)}
             onAddNew={() => navigateTo('add')}
+            onCreateAlbum={handleCreateAlbum}
+            onUpdateAlbum={handleUpdateAlbum}
+            onNotify={showToast}
           />
         )}
       </div>

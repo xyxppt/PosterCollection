@@ -3,7 +3,6 @@ import {
   ArrowDown,
   ArrowUp,
   BookOpen,
-  Check,
   ChevronLeft,
   Edit3,
   Globe,
@@ -12,25 +11,28 @@ import {
   Loader2,
   Lock,
   Plus,
-  Search,
   Share2,
   Trash2,
   X,
 } from 'lucide-react';
+import { computeOwnerAlbumSummary, formatDateRangeLabel } from '../lib/albumSummary';
 import { fetchMediaDataUrl } from '../lib/posterService';
 import {
   ALBUM_LIMITS,
+  formatCurrency,
   type AlbumFormInput,
   type AlbumRecord,
   type PosterRecord,
 } from '../types/poster';
 import { AlbumBookViewer, type AlbumBookPageItem } from './AlbumBookViewer';
+import { AlbumPosterPicker } from './AlbumPosterPicker';
 import { AlbumShareSheet } from './AlbumShareSheet';
 import { MediaImage } from './MediaImage';
 
 interface AlbumDetailViewProps {
   uid: string;
   album: AlbumRecord;
+  allAlbums: AlbumRecord[];
   posters: PosterRecord[];
   isOnline: boolean;
   onBack: () => void;
@@ -54,6 +56,7 @@ interface AlbumDetailViewProps {
 export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
   uid,
   album,
+  allAlbums,
   posters,
   isOnline,
   onBack,
@@ -68,7 +71,6 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
   const [viewMode, setViewMode] = useState<'grid' | 'book'>('grid');
   const [isReordering, setIsReordering] = useState(false);
   const [showPicker, setShowPicker] = useState(false);
-  const [pickerSearch, setPickerSearch] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [savingPicker, setSavingPicker] = useState(false);
 
@@ -98,6 +100,22 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
     [album.posterIds, postersById],
   );
 
+  const ownerSummary = useMemo(
+    () => computeOwnerAlbumSummary(includedPosters),
+    [includedPosters],
+  );
+
+  const albumCountByPosterId = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const a of allAlbums) {
+      const seen = new Set(a.posterIds);
+      for (const id of seen) {
+        counts.set(id, (counts.get(id) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [allAlbums]);
+
   const bookItems = useMemo<AlbumBookPageItem[]>(
     () =>
       includedPosters.map((p) => ({
@@ -118,36 +136,9 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
     [includedPosters, uid],
   );
 
-  const filteredPickerPosters = useMemo(() => {
-    const q = pickerSearch.trim().toLowerCase();
-    return posters.filter((p) => {
-      if (!q) return true;
-      return (
-        p.title.toLowerCase().includes(q) ||
-        p.version.toLowerCase().includes(q) ||
-        p.cinema.toLowerCase().includes(q) ||
-        p.size.toLowerCase().includes(q)
-      );
-    });
-  }, [posters, pickerSearch]);
-
   const openPicker = () => {
     setSelectedIds(album.posterIds);
-    setPickerSearch('');
     setShowPicker(true);
-  };
-
-  const togglePickerId = (posterId: string) => {
-    setSelectedIds((prev) => {
-      if (prev.includes(posterId)) {
-        return prev.filter((id) => id !== posterId);
-      }
-      if (prev.length >= ALBUM_LIMITS.maxPosters) {
-        onNotify(`每本海報冊最多可加入 ${ALBUM_LIMITS.maxPosters} 張海報`);
-        return prev;
-      }
-      return [...prev, posterId];
-    });
   };
 
   const savePicker = async () => {
@@ -347,6 +338,70 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
               {album.description}
             </p>
           )}
+
+          {/* Owner-only Auto Summary (total cost is strictly never shared publicly) */}
+          {includedPosters.length > 0 && (
+            <section
+              aria-label="海報冊彙整"
+              className="mt-2 rounded-2xl bg-white dark:bg-[#15171c] border border-black/10 dark:border-white/10 p-4 space-y-3"
+            >
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-3">
+                <div>
+                  <p className="text-[11px] text-[#5b5b63] dark:text-[#a1a3ad]">總張數</p>
+                  <p className="mt-0.5 text-base font-bold tabular-nums">
+                    {ownerSummary.totalCopies} 張
+                    {ownerSummary.recordCount !== ownerSummary.totalCopies && (
+                      <span className="ml-1 text-xs font-medium text-[#5b5b63] dark:text-[#a1a3ad]">
+                        （{ownerSummary.recordCount} 筆）
+                      </span>
+                    )}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-[11px] text-[#5b5b63] dark:text-[#a1a3ad]">取得日期範圍</p>
+                  <p className="mt-0.5 text-xs sm:text-sm font-semibold tabular-nums">
+                    {formatDateRangeLabel(ownerSummary.dateRange)}
+                  </p>
+                </div>
+
+                <div className="col-span-2 sm:col-span-1 pt-2 sm:pt-0 border-t sm:border-t-0 border-black/8 dark:border-white/8">
+                  <p className="text-[11px] text-[#5b5b63] dark:text-[#a1a3ad] flex items-center gap-1">
+                    <Lock className="w-3 h-3" />
+                    <span>總花費（僅本人可見）</span>
+                  </p>
+                  <p className="mt-0.5 text-base font-bold tabular-nums text-[#9a6d14] dark:text-[#d9a441]">
+                    {ownerSummary.totalCost > 0 ? formatCurrency(ownerSummary.totalCost) : 'NT$0'}
+                  </p>
+                </div>
+              </div>
+
+              {(ownerSummary.versions.length > 0 || ownerSummary.sizes.length > 0) && (
+                <div className="pt-2.5 border-t border-black/8 dark:border-white/8 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <p className="text-[11px] font-medium text-[#5b5b63] dark:text-[#a1a3ad] mb-1">
+                      版本分類
+                    </p>
+                    <p className="leading-relaxed text-[#18181b] dark:text-[#f4f3ef] tabular-nums">
+                      {ownerSummary.versions
+                        .map((item) => `${item.label} ${item.count}`)
+                        .join(' · ')}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-medium text-[#5b5b63] dark:text-[#a1a3ad] mb-1">
+                      尺寸分類
+                    </p>
+                    <p className="leading-relaxed text-[#18181b] dark:text-[#f4f3ef] tabular-nums">
+                      {ownerSummary.sizes
+                        .map((item) => `${item.label} ${item.count}`)
+                        .join(' · ')}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
         </div>
 
         {/* Action & View Mode Bar */}
@@ -428,7 +483,13 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
           </div>
         ) : viewMode === 'book' && !isReordering ? (
           <div className="pt-2">
-            <AlbumBookViewer items={bookItems} />
+            <AlbumBookViewer
+              items={bookItems}
+              onTapItem={(item) => {
+                const target = postersById.get(item.id);
+                if (target) onOpenPoster(target);
+              }}
+            />
           </div>
         ) : isReordering ? (
           <div className="space-y-2.5">
@@ -439,17 +500,27 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
                   key={poster.id}
                   className="flex items-center gap-3 p-2.5 rounded-xl bg-white dark:bg-[#15171c] border border-black/10 dark:border-white/10"
                 >
-                  <div className="w-12 aspect-[2/3] rounded-lg overflow-hidden bg-[#1e2129] shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onOpenPoster(poster)}
+                    className="w-12 aspect-[2/3] rounded-lg overflow-hidden bg-[#1e2129] shrink-0 focus:outline-none"
+                  >
                     <MediaImage
                       uid={uid}
-                      mediaId={poster.posterThumbId}
+                      mediaId={poster.posterThumbId || poster.posterMediaId}
                       alt={poster.title}
                       fallbackLabel={poster.title}
                     />
-                  </div>
+                  </button>
 
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold truncate">{poster.title}</p>
+                    <button
+                      type="button"
+                      onClick={() => onOpenPoster(poster)}
+                      className="text-sm font-semibold truncate block max-w-full text-left hover:underline"
+                    >
+                      {poster.title}
+                    </button>
                     <p className="text-xs text-[#5b5b63] dark:text-[#a1a3ad] truncate">
                       {[poster.version, poster.size].filter(Boolean).join(' · ') || '未填版本與尺寸'}
                     </p>
@@ -536,7 +607,7 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
         )}
       </main>
 
-      {/* Poster Picker Modal */}
+      {/* Poster Picker Modal (with search, multi-facet filters & select-all) */}
       {showPicker && (
         <div
           role="dialog"
@@ -546,14 +617,14 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
           onClick={() => setShowPicker(false)}
         >
           <div
-            className="w-full sm:max-w-lg h-[82dvh] sm:h-[76dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#15171c] border-t sm:border border-black/10 dark:border-white/10 overflow-hidden animate-slide-up"
+            className="w-full sm:max-w-lg h-[84dvh] sm:h-[78dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#15171c] border-t sm:border border-black/10 dark:border-white/10 overflow-hidden animate-slide-up"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-black/10 dark:border-white/10 shrink-0">
               <div>
                 <h2 className="text-base font-bold">挑選海報</h2>
                 <p className="text-xs text-[#5b5b63] dark:text-[#a1a3ad] tabular-nums">
-                  已選 {selectedIds.length} / {ALBUM_LIMITS.maxPosters} 張
+                  已選 {selectedIds.length} / {ALBUM_LIMITS.maxPosters} 張（移出不會刪除原收藏）
                 </p>
               </div>
               <button
@@ -566,65 +637,14 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
               </button>
             </div>
 
-            <div className="px-4 py-3 border-b border-black/8 dark:border-white/8 shrink-0">
-              <div className="relative">
-                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#5b5b63] dark:text-[#a1a3ad]" />
-                <input
-                  type="text"
-                  value={pickerSearch}
-                  onChange={(e) => setPickerSearch(e.target.value)}
-                  placeholder="搜尋片名、版本、尺寸…"
-                  className="w-full min-h-[40px] pl-9 pr-3 rounded-xl text-sm bg-[#f6f5f0] dark:bg-[#0c0d10] border border-black/10 dark:border-white/10 focus:outline-none focus:border-[#9a6d14] dark:focus:border-[#d9a441]"
-                />
-              </div>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-4">
-              {filteredPickerPosters.length === 0 ? (
-                <p className="text-center text-sm text-[#5b5b63] dark:text-[#a1a3ad] py-12">
-                  找不到符合條件的海報
-                </p>
-              ) : (
-                <div className="grid grid-cols-3 gap-2.5">
-                  {filteredPickerPosters.map((p) => {
-                    const checked = selectedIds.includes(p.id);
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => togglePickerId(p.id)}
-                        className="text-left relative focus:outline-none"
-                      >
-                        <div
-                          className={`w-full aspect-[2/3] rounded-xl overflow-hidden bg-[#1e2129] border-2 transition-colors ${
-                            checked
-                              ? 'border-[#9a6d14] dark:border-[#d9a441]'
-                              : 'border-transparent'
-                          }`}
-                        >
-                          <MediaImage
-                            uid={uid}
-                            mediaId={p.posterThumbId}
-                            alt={p.title}
-                            fallbackLabel={p.title}
-                          />
-                        </div>
-                        <span
-                          className={`absolute top-1.5 right-1.5 w-6 h-6 rounded-full flex items-center justify-center border ${
-                            checked
-                              ? 'bg-[#9a6d14] dark:bg-[#d9a441] border-transparent text-white dark:text-[#0c0d10]'
-                              : 'bg-black/45 border-white/60 text-transparent'
-                          }`}
-                        >
-                          <Check className="w-3.5 h-3.5" strokeWidth={3} />
-                        </span>
-                        <p className="mt-1 text-[11px] font-medium truncate">{p.title}</p>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+            <AlbumPosterPicker
+              uid={uid}
+              posters={posters}
+              selectedIds={selectedIds}
+              onChangeSelectedIds={setSelectedIds}
+              albumCountByPosterId={albumCountByPosterId}
+              onNotify={onNotify}
+            />
 
             <div className="p-4 pb-safe border-t border-black/10 dark:border-white/10 shrink-0 flex gap-2.5">
               <button

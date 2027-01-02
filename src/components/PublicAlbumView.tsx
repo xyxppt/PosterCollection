@@ -13,6 +13,7 @@ import {
   fetchSharedAlbumView,
   fetchSharedItemFullMedia,
 } from '../lib/albumService';
+import { computePublicAlbumSummary } from '../lib/albumSummary';
 import type {
   SharedAlbumItemRecord,
   SharedAlbumViewData,
@@ -104,6 +105,11 @@ export const PublicAlbumView: React.FC<PublicAlbumViewProps> = ({
       cancelled = true;
     };
   }, [lightboxItem, shareCode]);
+
+  const publicSummary = useMemo(
+    () => (data ? computePublicAlbumSummary(data.items) : null),
+    [data],
+  );
 
   const bookItems = useMemo<AlbumBookPageItem[]>(() => {
     if (!data || !shareCode) return [];
@@ -247,6 +253,28 @@ export const PublicAlbumView: React.FC<PublicAlbumViewProps> = ({
                 </div>
               )}
             </div>
+
+            {/* Public-safe summary (only count, version, size; zero private info) */}
+            {publicSummary && publicSummary.totalCount > 0 && (
+              <div className="rounded-2xl bg-white dark:bg-[#15171c] border border-black/10 dark:border-white/10 p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                <div>
+                  <span className="text-[11px] font-medium text-[#5b5b63] dark:text-[#a1a3ad] mr-2">
+                    版本
+                  </span>
+                  <span className="tabular-nums">
+                    {publicSummary.versions.map((v) => `${v.label} ${v.count}`).join(' · ')}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[11px] font-medium text-[#5b5b63] dark:text-[#a1a3ad] mr-2">
+                    尺寸
+                  </span>
+                  <span className="tabular-nums">
+                    {publicSummary.sizes.map((s) => `${s.label} ${s.count}`).join(' · ')}
+                  </span>
+                </div>
+              </div>
+            )}
 
             {viewMode === 'book' ? (
               <AlbumBookViewer items={bookItems} />
