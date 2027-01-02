@@ -24,6 +24,7 @@ import {
   Settings,
 } from 'lucide-react';
 import { AlbumDetailView } from './components/AlbumDetailView';
+import { IntroOverlay } from './components/IntroOverlay';
 import { ListsView } from './components/ListsView';
 import { LoginView } from './components/LoginView';
 import { PosterDetail } from './components/PosterDetail';
@@ -33,6 +34,11 @@ import { PublicAlbumView } from './components/PublicAlbumView';
 import { SettingsView } from './components/SettingsView';
 import { StatsView } from './components/StatsView';
 import { TimelineView } from './components/TimelineView';
+import {
+  markIntroPlayed,
+  shouldPlayIntroOnLaunch,
+  useIntroPreference,
+} from './hooks/useIntroPreference';
 import { useOnlineStatus } from './hooks/usePWAInstall';
 import { useTheme } from './hooks/useTheme';
 import {
@@ -83,6 +89,7 @@ import {
 
 export default function App() {
   const { isDark, toggleTheme } = useTheme();
+  const { introEnabled, toggleIntro } = useIntroPreference();
   const isOnline = useOnlineStatus();
 
   const [shareRoute, setShareRoute] = useState<{
@@ -94,6 +101,20 @@ export default function App() {
     code: getShareCodeFromHash(),
     invalid: isInvalidShareHash(),
   }));
+
+  const [showIntro, setShowIntro] = useState<boolean>(() => {
+    const isShare = Boolean(getShareCodeFromHash() || isInvalidShareHash());
+    const shouldPlay = shouldPlayIntroOnLaunch(isShare);
+    if (shouldPlay) {
+      markIntroPlayed();
+    }
+    return shouldPlay;
+  });
+
+  const handleFinishIntro = () => {
+    markIntroPlayed();
+    setShowIntro(false);
+  };
 
   useEffect(() => {
     const syncHash = () => {
@@ -559,16 +580,16 @@ export default function App() {
     );
   }
 
+  let mainView: React.ReactNode;
+
   if (!authReady) {
-    return (
+    mainView = (
       <div className="min-h-dvh flex items-center justify-center bg-[#f6f5f0] dark:bg-[#0c0d10] text-[#5b5b63] dark:text-[#a1a3ad]">
         <Loader2 className="w-6 h-6 animate-spin text-[#9a6d14] dark:text-[#d9a441]" />
       </div>
     );
-  }
-
-  if (!user || !uid) {
-    return (
+  } else if (!user || !uid) {
+    mainView = (
       <LoginView
         onSignIn={handleSignIn}
         signingIn={signingIn}
@@ -577,15 +598,14 @@ export default function App() {
         onToggleTheme={toggleTheme}
       />
     );
-  }
-
+  } else {
   const isEditing = Boolean(editingPoster);
   const isViewingDetail = Boolean(selectedPoster) && !isEditing;
   const isViewingAlbum = Boolean(selectedAlbum) && !isEditing && !isViewingDetail;
   const isAdding = activeTab === 'add' && !isEditing && !isViewingDetail && !isViewingAlbum;
   const showNav = !isAdding && !isEditing && !isViewingDetail && !isViewingAlbum;
 
-  return (
+  mainView = (
     <div className="min-h-dvh bg-[#f6f5f0] dark:bg-[#0c0d10] text-[#18181b] dark:text-[#f4f3ef] md:flex">
       {/* Desktop Sidebar Navigation */}
       <aside className="hidden md:flex md:flex-col md:w-56 md:shrink-0 md:sticky md:top-0 md:h-dvh border-r border-black/10 dark:border-white/10 bg-[#f6f5f0] dark:bg-[#0c0d10] px-4 py-6">
@@ -806,7 +826,9 @@ export default function App() {
             isOnline={isOnline}
             pendingCount={pendingCount}
             isDark={isDark}
+            introEnabled={introEnabled}
             onToggleTheme={toggleTheme}
+            onToggleIntro={toggleIntro}
             onSignOut={handleSignOut}
             onOpenStats={() => navigateTo('stats')}
             onNotify={showToast}
@@ -908,5 +930,14 @@ export default function App() {
         </div>
       )}
     </div>
+  );
+  }
+
+  return (
+    <>
+      {mainView}
+      {/* Non-blocking launch intro overlay (stays mounted across auth/data transitions) */}
+      {showIntro && <IntroOverlay title="影藏海報" onFinish={handleFinishIntro} />}
+    </>
   );
 }

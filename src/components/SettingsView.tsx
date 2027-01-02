@@ -19,6 +19,7 @@ import {
   importFullBackup,
   parseAndValidateBackup,
 } from '../lib/backupService';
+import { prefersReducedMotion } from '../hooks/useIntroPreference';
 import type { BackupPayload, PosterRecord, WishlistItem } from '../types/poster';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -29,7 +30,9 @@ interface SettingsViewProps {
   isOnline: boolean;
   pendingCount: number;
   isDark: boolean;
+  introEnabled: boolean;
   onToggleTheme: () => void;
+  onToggleIntro: () => void;
   onSignOut: () => void;
   onOpenStats: () => void;
   onNotify: (msg: string) => void;
@@ -42,11 +45,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   isOnline,
   pendingCount,
   isDark,
+  introEnabled,
   onToggleTheme,
+  onToggleIntro,
   onSignOut,
   onOpenStats,
   onNotify,
 }) => {
+  const reducedMotion = prefersReducedMotion();
   const totalCopies = posters.reduce((sum, p) => sum + (p.quantity || 1), 0);
   const importInputRef = useRef<HTMLInputElement>(null);
 
@@ -280,6 +286,37 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             >
               {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               <span>{isDark ? '切到淺色' : '切到深色'}</span>
+            </button>
+          </div>
+
+          <div className="p-5 flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold">開場動畫</p>
+              <p className="text-xs text-[#5b5b63] dark:text-[#a1a3ad] mt-0.5 leading-relaxed">
+                {reducedMotion
+                  ? '系統已開啟「減少動態效果」，啟動時不會播放'
+                  : introEnabled
+                    ? '每次開啟 app 時播放一次（點擊可跳過）'
+                    : '已關閉開場動畫'}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={introEnabled}
+              aria-label="切換開場動畫"
+              onClick={onToggleIntro}
+              className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${
+                introEnabled
+                  ? 'bg-[#9a6d14] dark:bg-[#d9a441]'
+                  : 'bg-black/20 dark:bg-white/20'
+              }`}
+            >
+              <span
+                className={`absolute top-1 left-1 w-5 h-5 rounded-full bg-white dark:bg-[#0c0d10] shadow-xs transition-transform ${
+                  introEnabled ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
             </button>
           </div>
 
