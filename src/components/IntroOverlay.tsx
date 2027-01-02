@@ -20,6 +20,14 @@ interface Cell {
 const GLYPHS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 const TOTAL_DURATION_MS = 3050;
 const SKIP_FADE_MS = 180;
+const CYAN_FILL_STYLES = Array.from(
+  { length: 26 },
+  (_, i) => `rgba(116, 224, 248, ${((i / 25) * 0.86).toFixed(2)})`,
+);
+const ICE_FILL_STYLES = Array.from(
+  { length: 26 },
+  (_, i) => `rgba(218, 252, 255, ${(i / 25).toFixed(2)})`,
+);
 
 function randomGlyph(): string {
   return GLYPHS[Math.floor(Math.random() * GLYPHS.length)];
@@ -90,17 +98,21 @@ export const IntroOverlay: React.FC<IntroOverlayProps> = ({
       canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // Adaptive sizing for comfortable density and smooth 60fps on Android phones
+      // Adaptive sizing (~20% smaller glyphs/title) with tighter spacing for denser coverage
       const minSide = Math.min(width, height);
-      cellFontSize = Math.max(13, Math.min(18, Math.round(minSide / 26)));
-      const stepX = Math.round(cellFontSize * 1.45);
-      const stepY = Math.round(cellFontSize * 1.65);
+      cellFontSize = Math.max(10, Math.min(14, Math.round((minSide / 26) * 0.8)));
+      const stepX = Math.max(12, Math.round(cellFontSize * 1.15));
+      const stepY = Math.max(13, Math.round(cellFontSize * 1.28));
 
-      titleFontSize = Math.max(36, Math.min(72, Math.round(width / Math.max(titleLength + 2.4, 5.8))));
+      const rawTitleSize = Math.round((width / Math.max(titleLength + 2.4, 5.8)) * 0.8);
+      const maxFitTitleSize = Math.floor(
+        (width * 0.88) / Math.max(1, (titleLength - 1) * 1.28 + 1),
+      );
+      titleFontSize = Math.max(24, Math.min(58, rawTitleSize, maxFitTitleSize));
       titleSpacing = Math.round(titleFontSize * 1.28);
 
-      const cols = Math.ceil(width / stepX) + 1;
-      const rows = Math.ceil(height / stepY) + 1;
+      const cols = Math.ceil(width / stepX) + 2;
+      const rows = Math.ceil(height / stepY) + 2;
       const offsetX = (width - (cols - 1) * stepX) / 2;
       const offsetY = (height - (rows - 1) * stepY) / 2;
 
@@ -216,7 +228,8 @@ export const IntroOverlay: React.FC<IntroOverlayProps> = ({
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
-      // Batch fill styles to avoid expensive per-glyph state/shadowBlur overhead on mobile
+      // Reuse pre-allocated fill style strings and avoid redundant state writes on mobile
+      let lastFillStyle = '';
       for (let i = 0; i < cells.length; i++) {
         const cell = cells[i];
 
@@ -247,10 +260,12 @@ export const IntroOverlay: React.FC<IntroOverlayProps> = ({
 
         if (alpha < 0.03) continue;
 
-        if (edgeBoost > 0 || cell.tint === 1) {
-          ctx.fillStyle = `rgba(218, 252, 255, ${alpha.toFixed(3)})`;
-        } else {
-          ctx.fillStyle = `rgba(116, 224, 248, ${(alpha * 0.86).toFixed(3)})`;
+        const styleIdx = Math.min(25, Math.max(0, Math.round(alpha * 25)));
+        const nextFill =
+          edgeBoost > 0 || cell.tint === 1 ? ICE_FILL_STYLES[styleIdx] : CYAN_FILL_STYLES[styleIdx];
+        if (nextFill !== lastFillStyle) {
+          ctx.fillStyle = nextFill;
+          lastFillStyle = nextFill;
         }
         ctx.fillText(cell.char, cell.x, cell.y);
       }
