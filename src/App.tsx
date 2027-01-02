@@ -471,9 +471,34 @@ export default function App() {
       restoringFromPopRef.current = false;
       return;
     }
-    if (isSameNav(lastCommittedNavRef.current, currentNav)) return;
+    const prevNav = lastCommittedNavRef.current;
+    if (isSameNav(prevNav, currentNav)) return;
     lastCommittedNavRef.current = currentNav;
     resetExitPrompt();
+
+    const isMainTab = (nav: NavSnapshot) =>
+      !nav.shareCode &&
+      !nav.shareInvalid &&
+      !nav.selectedPosterId &&
+      !nav.editingPosterId &&
+      !nav.selectedAlbumId &&
+      !nav.convertingWishId &&
+      (nav.tab === 'wall' ||
+        nav.tab === 'timeline' ||
+        nav.tab === 'lists' ||
+        nav.tab === 'settings');
+
+    // Non-wall main tab <-> non-wall main tab: replace so tab switching never accumulates history
+    if (
+      isMainTab(prevNav) &&
+      prevNav.tab !== 'wall' &&
+      isMainTab(currentNav) &&
+      currentNav.tab !== 'wall'
+    ) {
+      replaceNavHistory(currentNav);
+      return;
+    }
+
     pushNavHistory(currentNav);
   }, [currentNav]);
 
@@ -572,6 +597,27 @@ export default function App() {
   }, []);
 
   const navigateTo = (tab: AppTab, sub?: ListsSubTab) => {
+    const activeNav = currentNavRef.current;
+    const isCurrentlyNonWallMainTab =
+      !activeNav.shareCode &&
+      !activeNav.shareInvalid &&
+      !activeNav.selectedPosterId &&
+      !activeNav.editingPosterId &&
+      !activeNav.selectedAlbumId &&
+      !activeNav.convertingWishId &&
+      (activeNav.tab === 'timeline' ||
+        activeNav.tab === 'lists' ||
+        activeNav.tab === 'settings');
+
+    // Returning to 海報牆 from another main tab pops back to the existing wall entry
+    if (tab === 'wall' && isCurrentlyNonWallMainTab) {
+      const st = window.history.state;
+      if (isPaHistoryState(st) && st.kind === 'nav' && st.seq > 1) {
+        window.history.back();
+        return;
+      }
+    }
+
     setSelectedPosterId(null);
     setEditingPosterId(null);
     setSelectedAlbumId(null);

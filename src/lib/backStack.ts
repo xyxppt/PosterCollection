@@ -248,10 +248,15 @@ export function pushNavHistory(nav: NavSnapshot): void {
 export function replaceNavHistory(nav: NavSnapshot): void {
   cancelScheduledOverlayTimers();
   const url = getUrlForNav(nav);
+  const currentState = window.history.state;
+  const seq =
+    isPaHistoryState(currentState) && currentState.kind === 'nav'
+      ? currentState.seq
+      : nextSeq++;
   const state: PaHistoryState = {
     __pa: true,
     kind: 'nav',
-    seq: nextSeq++,
+    seq,
     nav,
   };
   window.history.replaceState(state, '', url);
