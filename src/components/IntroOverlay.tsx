@@ -19,6 +19,7 @@ interface Cell {
 
 const GLYPHS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 const TOTAL_DURATION_MS = 3050;
+const ANIMATION_SPEED = 0.75; // ~25% slower overall (~4.07s real time)
 const SKIP_FADE_MS = 180;
 const CYAN_FILL_STYLES = Array.from(
   { length: 26 },
@@ -170,7 +171,7 @@ export const IntroOverlay: React.FC<IntroOverlayProps> = ({
     const renderFrame = (now: number) => {
       if (finishedRef.current) return;
 
-      const elapsed = now - startTime;
+      const elapsed = (now - startTime) * ANIMATION_SPEED;
 
       // Global overlay alpha (handles final fade-out or fast skip fade)
       let globalAlpha = 1;
