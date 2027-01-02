@@ -5,7 +5,9 @@ import {
   type AlbumFormInput,
   type PosterRecord,
 } from '../types/poster';
+import { useBackHandler } from '../hooks/useBackHandler';
 import { AlbumPosterPicker } from './AlbumPosterPicker';
+import { DiscardConfirmModal } from './DiscardConfirmModal';
 import { MediaImage } from './MediaImage';
 
 interface AlbumCreateModalProps {
@@ -35,6 +37,27 @@ export const AlbumCreateModal: React.FC<AlbumCreateModalProps> = ({
   );
   const [coverPosterId, setCoverPosterId] = useState<string>(initialPosterIds[0] ?? '');
   const [saving, setSaving] = useState(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
+
+  const isDirty = title.trim() !== '' || description.trim() !== '';
+
+  const requestClose = () => {
+    if (saving) return;
+    if (isDirty) {
+      setDiscardOpen(true);
+    } else {
+      onClose();
+    }
+  };
+
+  useBackHandler(true, () => {
+    if (saving) return;
+    if (step === 'pick') {
+      setStep('info');
+      return;
+    }
+    requestClose();
+  });
 
   const postersById = useMemo(
     () => new Map(posters.map((p) => [p.id, p])),
@@ -83,7 +106,7 @@ export const AlbumCreateModal: React.FC<AlbumCreateModalProps> = ({
       aria-modal="true"
       aria-label="建立海報冊"
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs animate-fade-in"
-      onClick={onClose}
+      onClick={requestClose}
     >
       {step === 'pick' ? (
         <div
@@ -133,7 +156,7 @@ export const AlbumCreateModal: React.FC<AlbumCreateModalProps> = ({
             <h2 className="text-base font-bold">建立海報冊</h2>
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               aria-label="關閉"
               className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full hover:bg-black/6 dark:hover:bg-white/8"
             >
@@ -235,7 +258,7 @@ export const AlbumCreateModal: React.FC<AlbumCreateModalProps> = ({
           <div className="grid grid-cols-2 gap-2.5 pt-2">
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               className="min-h-[44px] rounded-xl border border-black/15 dark:border-white/15 text-sm font-semibold"
             >
               取消
@@ -251,6 +274,15 @@ export const AlbumCreateModal: React.FC<AlbumCreateModalProps> = ({
           </div>
         </form>
       )}
+
+      <DiscardConfirmModal
+        open={discardOpen}
+        onContinueEditing={() => setDiscardOpen(false)}
+        onDiscard={() => {
+          setDiscardOpen(false);
+          onClose();
+        }}
+      />
     </div>
   );
 };

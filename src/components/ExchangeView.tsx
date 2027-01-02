@@ -12,6 +12,7 @@ import {
   generateExchangeShareImage,
   type GeneratedShareImage,
 } from '../lib/shareImage';
+import { useBackHandler } from '../hooks/useBackHandler';
 import type { PosterRecord } from '../types/poster';
 import { MediaImage } from './MediaImage';
 
@@ -46,6 +47,15 @@ export const ExchangeView: React.FC<ExchangeViewProps> = ({
   const [generating, setGenerating] = useState(false);
   const [generated, setGenerated] = useState<GeneratedShareImage | null>(null);
   const [shareError, setShareError] = useState<string | null>(null);
+
+  useBackHandler(shareOpen, () => {
+    if (generating) return;
+    if (generated) {
+      setGenerated(null);
+      return;
+    }
+    setShareOpen(false);
+  });
 
   const selectedPosters = useMemo(
     () => tradePosters.filter((p) => !excludedIds.has(p.id)),

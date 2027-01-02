@@ -9,6 +9,7 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
+import { useBackHandler } from '../hooks/useBackHandler';
 import { FIELD_LIMITS, formatCurrency, type PosterRecord } from '../types/poster';
 import { MediaImage } from './MediaImage';
 
@@ -46,6 +47,13 @@ export const PosterDetail: React.FC<PosterDetailProps> = ({
   useEffect(() => {
     setTradeNoteDraft(poster.tradeNote ?? '');
   }, [poster.id, poster.tradeNote]);
+
+  useBackHandler(confirmOpen, () => {
+    if (!deleting) setConfirmOpen(false);
+  });
+  useBackHandler(Boolean(lightboxMediaId), () => {
+    setLightboxMediaId(null);
+  });
 
   const detailRows: DetailRow[] = [
     { label: '取得日期', value: poster.acquiredDate, tabular: true },

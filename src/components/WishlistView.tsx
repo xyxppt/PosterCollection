@@ -8,12 +8,14 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { useBackHandler } from '../hooks/useBackHandler';
 import {
   FIELD_LIMITS,
   getTodayLocalDate,
   type WishlistFormInput,
   type WishlistItem,
 } from '../types/poster';
+import { DiscardConfirmModal } from './DiscardConfirmModal';
 
 interface WishlistViewProps {
   items: WishlistItem[];
@@ -57,6 +59,39 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<WishlistItem | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
+
+  const isFormDirty = useMemo(() => {
+    if (!formOpen) return false;
+    if (editing) {
+      return (
+        title !== editing.title ||
+        bonusStartDate !== editing.bonusStartDate ||
+        cinema !== editing.cinema ||
+        notes !== editing.notes
+      );
+    }
+    return (
+      title.trim() !== '' ||
+      bonusStartDate !== '' ||
+      cinema.trim() !== '' ||
+      notes.trim() !== ''
+    );
+  }, [formOpen, editing, title, bonusStartDate, cinema, notes]);
+
+  const requestCloseForm = () => {
+    if (saving) return;
+    if (isFormDirty) {
+      setDiscardOpen(true);
+    } else {
+      setFormOpen(false);
+    }
+  };
+
+  useBackHandler(formOpen, requestCloseForm);
+  useBackHandler(Boolean(deleteTarget), () => {
+    if (!deleting) setDeleteTarget(null);
+  });
 
   const sortedItems = useMemo(() => {
     return [...items].sort((a, b) => {
@@ -241,7 +276,7 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
       {formOpen && (
         <div
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs p-0 sm:p-4 animate-fade-in"
-          onClick={() => !saving && setFormOpen(false)}
+          onClick={requestCloseForm}
         >
           <form
             onSubmit={handleSubmit}
@@ -255,7 +290,7 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
               <button
                 type="button"
                 aria-label="關閉"
-                onClick={() => setFormOpen(false)}
+                onClick={requestCloseForm}
                 className="min-h-[40px] min-w-[40px] -mr-2 flex items-center justify-center rounded-full text-[#5b5b63] dark:text-[#a1a3ad]"
               >
                 <X className="w-5 h-5" />
@@ -382,6 +417,14 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
           </div>
         </div>
       )}
+      <DiscardConfirmModal
+        open={discardOpen}
+        onContinueEditing={() => setDiscardOpen(false)}
+        onDiscard={() => {
+          setDiscardOpen(false);
+          setFormOpen(false);
+        }}
+      />
     </div>
   );
 };

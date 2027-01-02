@@ -29,6 +29,8 @@ import {
   type PosterRecord,
   type WishlistItem,
 } from '../types/poster';
+import { useBackHandler } from '../hooks/useBackHandler';
+import { DiscardConfirmModal } from './DiscardConfirmModal';
 import { MediaImage } from './MediaImage';
 
 interface PosterFormProps {
@@ -112,6 +114,88 @@ export const PosterForm: React.FC<PosterFormProps> = ({
   const [compressingTicket, setCompressingTicket] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
+
+  const initialSnapshotRef = useRef({
+    title: initialPoster?.title ?? prefillFromWish?.title ?? '',
+    acquiredDate:
+      initialPoster?.acquiredDate || prefillFromWish?.bonusStartDate || getTodayLocalDate(),
+    acquireMethod: initialPoster?.acquireMethod ?? '特典',
+    cinema: initialPoster?.cinema ?? prefillFromWish?.cinema ?? '',
+    format: initialPoster?.format ?? '',
+    weekLabel: initialPoster?.weekLabel ?? '',
+    size: initialPoster?.size ?? '',
+    version: initialPoster?.version ?? '',
+    quantity: initialPoster?.quantity ?? 1,
+    cost: initialPoster && initialPoster.cost > 0 ? String(initialPoster.cost) : '',
+    condition: initialPoster?.condition ?? '',
+    storageLocation: initialPoster?.storageLocation ?? '',
+    watchedDate: initialPoster?.watchedDate ?? '',
+    companions: initialPoster?.companions ?? '',
+    notes: initialPoster?.notes ?? prefillFromWish?.notes ?? '',
+    forTrade: Boolean(initialPoster?.forTrade),
+    tradeNote: initialPoster?.tradeNote ?? '',
+  });
+
+  const isDirty = useMemo(() => {
+    const s = initialSnapshotRef.current;
+    return (
+      Boolean(newPosterImages) ||
+      Boolean(newTicketImage) ||
+      removeExistingTicket ||
+      title !== s.title ||
+      acquiredDate !== s.acquiredDate ||
+      acquireMethod !== s.acquireMethod ||
+      cinema !== s.cinema ||
+      format !== s.format ||
+      weekLabel !== s.weekLabel ||
+      size !== s.size ||
+      version !== s.version ||
+      quantity !== s.quantity ||
+      cost !== s.cost ||
+      condition !== s.condition ||
+      storageLocation !== s.storageLocation ||
+      watchedDate !== s.watchedDate ||
+      companions !== s.companions ||
+      notes !== s.notes ||
+      forTrade !== s.forTrade ||
+      tradeNote !== s.tradeNote
+    );
+  }, [
+    newPosterImages,
+    newTicketImage,
+    removeExistingTicket,
+    title,
+    acquiredDate,
+    acquireMethod,
+    cinema,
+    format,
+    weekLabel,
+    size,
+    version,
+    quantity,
+    cost,
+    condition,
+    storageLocation,
+    watchedDate,
+    companions,
+    notes,
+    forTrade,
+    tradeNote,
+  ]);
+
+  const requestClose = () => {
+    if (submitting) return;
+    if (isDirty) {
+      setDiscardConfirmOpen(true);
+    } else {
+      onCancel();
+    }
+  };
+
+  useBackHandler(isDirty && !submitting, () => {
+    setDiscardConfirmOpen(true);
+  });
 
   const posterCameraRef = useRef<HTMLInputElement>(null);
   const posterGalleryRef = useRef<HTMLInputElement>(null);
@@ -290,7 +374,7 @@ export const PosterForm: React.FC<PosterFormProps> = ({
       <header className="sticky top-0 z-30 min-h-12 sm:min-h-14 pt-safe px-2 sm:px-6 flex items-center justify-between gap-2 bg-[#f6f5f0]/90 dark:bg-[#0c0d10]/90 backdrop-blur-md border-b border-black/10 dark:border-white/10">
         <button
           type="button"
-          onClick={onCancel}
+          onClick={requestClose}
           disabled={submitting}
           className="min-h-[44px] px-3 text-sm text-[#5b5b63] dark:text-[#a1a3ad] hover:text-[#18181b] dark:hover:text-[#f4f3ef] whitespace-nowrap shrink-0"
         >
@@ -883,6 +967,15 @@ export const PosterForm: React.FC<PosterFormProps> = ({
           </button>
         </div>
       </form>
+
+      <DiscardConfirmModal
+        open={discardConfirmOpen}
+        onContinueEditing={() => setDiscardConfirmOpen(false)}
+        onDiscard={() => {
+          setDiscardConfirmOpen(false);
+          onCancel();
+        }}
+      />
     </div>
   );
 };

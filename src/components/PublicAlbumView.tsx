@@ -18,6 +18,7 @@ import type {
   SharedAlbumItemRecord,
   SharedAlbumViewData,
 } from '../types/poster';
+import { useBackHandler } from '../hooks/useBackHandler';
 import { AlbumBookViewer, type AlbumBookPageItem } from './AlbumBookViewer';
 
 interface PublicAlbumViewProps {
@@ -42,6 +43,10 @@ export const PublicAlbumView: React.FC<PublicAlbumViewProps> = ({
   const [lightboxItem, setLightboxItem] = useState<SharedAlbumItemRecord | null>(null);
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
   const [lightboxLoading, setLightboxLoading] = useState(false);
+
+  useBackHandler(Boolean(lightboxItem), () => {
+    setLightboxItem(null);
+  });
 
   useEffect(() => {
     if (!shareCode || invalidFormat) {

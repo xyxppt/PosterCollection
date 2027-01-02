@@ -16,6 +16,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
+import { useBackHandler } from '../hooks/useBackHandler';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import {
   ACQUIRE_METHODS,
@@ -204,6 +205,10 @@ export const PosterWall: React.FC<PosterWallProps> = ({
     setSelectMode(false);
     setSelectedIds([]);
   };
+
+  useBackHandler(searchOpen, () => setSearchOpen(false));
+  useBackHandler(filtersOpen, () => setFiltersOpen(false));
+  useBackHandler(selectMode, exitSelectMode);
 
   const toggleSelected = (posterId: string) => {
     setSelectedIds((prev) => {

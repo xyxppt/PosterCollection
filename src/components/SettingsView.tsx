@@ -19,6 +19,7 @@ import {
   importFullBackup,
   parseAndValidateBackup,
 } from '../lib/backupService';
+import { useBackHandler } from '../hooks/useBackHandler';
 import { prefersReducedMotion } from '../hooks/useIntroPreference';
 import type { BackupPayload, PosterRecord, WishlistItem } from '../types/poster';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -62,6 +63,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [backupError, setBackupError] = useState<string | null>(null);
   const [pendingImport, setPendingImport] = useState<BackupPayload | null>(null);
   const [overwriteMode, setOverwriteMode] = useState(false);
+
+  useBackHandler(Boolean(pendingImport), () => {
+    if (!importing) setPendingImport(null);
+  });
 
   const handleExport = async () => {
     setBackupError(null);

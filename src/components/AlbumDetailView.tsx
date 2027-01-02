@@ -24,9 +24,11 @@ import {
   type AlbumRecord,
   type PosterRecord,
 } from '../types/poster';
+import { useBackHandler } from '../hooks/useBackHandler';
 import { AlbumBookViewer, type AlbumBookPageItem } from './AlbumBookViewer';
 import { AlbumPosterPicker } from './AlbumPosterPicker';
 import { AlbumShareSheet } from './AlbumShareSheet';
+import { DiscardConfirmModal } from './DiscardConfirmModal';
 import { MediaImage } from './MediaImage';
 
 interface AlbumDetailViewProps {
@@ -86,6 +88,31 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [busyOrder, setBusyOrder] = useState(false);
+  const [discardEditOpen, setDiscardEditOpen] = useState(false);
+
+  const isEditDirty =
+    showEditModal &&
+    (editForm.title !== album.title ||
+      editForm.description !== album.description ||
+      editForm.coverPosterId !== album.coverPosterId);
+
+  const requestCloseEdit = () => {
+    if (savingEdit) return;
+    if (isEditDirty) {
+      setDiscardEditOpen(true);
+    } else {
+      setShowEditModal(false);
+    }
+  };
+
+  useBackHandler(isReordering, () => setIsReordering(false));
+  useBackHandler(showPicker, () => {
+    if (!savingPicker) setShowPicker(false);
+  });
+  useBackHandler(showEditModal, requestCloseEdit);
+  useBackHandler(showDeleteConfirm, () => {
+    if (!deleting) setShowDeleteConfirm(false);
+  });
 
   const postersById = useMemo(
     () => new Map(posters.map((p) => [p.id, p])),
@@ -675,7 +702,7 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
           aria-modal="true"
           aria-label="編輯海報冊"
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs animate-fade-in"
-          onClick={() => setShowEditModal(false)}
+          onClick={requestCloseEdit}
         >
           <form
             onSubmit={saveEdit}
@@ -747,7 +774,7 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
             <div className="grid grid-cols-2 gap-2.5 pt-2">
               <button
                 type="button"
-                onClick={() => setShowEditModal(false)}
+                onClick={requestCloseEdit}
                 className="min-h-[44px] rounded-xl border border-black/15 dark:border-white/15 text-sm font-semibold"
               >
                 取消
@@ -817,6 +844,14 @@ export const AlbumDetailView: React.FC<AlbumDetailViewProps> = ({
           </div>
         </div>
       )}
+      <DiscardConfirmModal
+        open={discardEditOpen}
+        onContinueEditing={() => setDiscardEditOpen(false)}
+        onDiscard={() => {
+          setDiscardEditOpen(false);
+          setShowEditModal(false);
+        }}
+      />
     </div>
   );
 };

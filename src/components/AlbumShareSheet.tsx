@@ -18,6 +18,7 @@ import {
   scanBeforeWriteUrl,
   writeUrlRecord,
 } from '../lib/webNfc';
+import { useBackHandler } from '../hooks/useBackHandler';
 import type { AlbumRecord } from '../types/poster';
 
 interface AlbumShareSheetProps {
@@ -74,6 +75,19 @@ export const AlbumShareSheet: React.FC<AlbumShareSheetProps> = ({
     abortRef.current = null;
     setNfcStatus({ kind: 'idle' });
   };
+
+  useBackHandler(true, () => {
+    if (confirmDisable) {
+      setConfirmDisable(false);
+      return;
+    }
+    if (nfcStatus.kind !== 'idle') {
+      cancelNfc();
+      return;
+    }
+    cancelNfc();
+    onClose();
+  });
 
   const handleToggle = async () => {
     if (toggling) return;

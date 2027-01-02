@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Film, Maximize2, X } from 'lucide-react';
+import { useBackHandler } from '../hooks/useBackHandler';
 
 export interface AlbumBookPageItem {
   id: string;
@@ -26,6 +27,10 @@ export const AlbumBookViewer: React.FC<AlbumBookViewerProps> = ({
 
   const touchStartX = useRef<number | null>(null);
   const touchDeltaX = useRef<number>(0);
+
+  useBackHandler(Boolean(lightboxItem), () => {
+    setLightboxItem(null);
+  });
 
   // Clamp index if items shrink
   useEffect(() => {

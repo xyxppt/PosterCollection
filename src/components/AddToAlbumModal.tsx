@@ -5,6 +5,7 @@ import {
   type AlbumRecord,
   type PosterRecord,
 } from '../types/poster';
+import { useBackHandler } from '../hooks/useBackHandler';
 import { MediaImage } from './MediaImage';
 
 interface AddToAlbumModalProps {
@@ -29,6 +30,10 @@ export const AddToAlbumModal: React.FC<AddToAlbumModalProps> = ({
   onNotify,
 }) => {
   const [busyAlbumId, setBusyAlbumId] = useState<string | null>(null);
+
+  useBackHandler(true, () => {
+    if (!busyAlbumId) onClose();
+  });
 
   const postersById = useMemo(
     () => new Map(posters.map((p) => [p.id, p])),

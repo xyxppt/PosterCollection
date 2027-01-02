@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   onAuthStateChanged,
   signInWithPopup,
@@ -69,6 +69,21 @@ import {
   updatePosterRecord,
   updateWishlistItem,
 } from './lib/posterService';
+import {
+  consumeTopBackHandler,
+  ensureGuardFromUserGesture,
+  handleExitAttempt,
+  isHomeNav,
+  isPaHistoryState,
+  isSameNav,
+  type NavSnapshot,
+  pushGuardBack,
+  pushNavHistory,
+  replaceNavHistory,
+  resetExitPrompt,
+  setCurrentNavGetter,
+  shouldIgnorePopEvent,
+} from './lib/backStack';
 import {
   clearShareHash,
   getShareCodeFromHash,
@@ -152,16 +167,26 @@ export default function App() {
   const [convertingWish, setConvertingWish] = useState<WishlistItem | null>(null);
 
   const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
-  const showToast = (message: string) => {
+  const showToast = (message: string, durationMs = 2800) => {
     setToast(message);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, durationMs);
   };
 
   useEffect(() => {
-    if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 2800);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   // Auth readiness gate
   useEffect(() => {
@@ -371,6 +396,181 @@ export default function App() {
     [albums, selectedAlbumId],
   );
 
+  const currentNav = useMemo<NavSnapshot>(
+    () => ({
+      tab: activeTab,
+      listsSubTab,
+      selectedAlbumId,
+      selectedPosterId,
+      editingPosterId,
+      convertingWishId: convertingWish?.id ?? null,
+      shareCode: shareRoute.active ? shareRoute.code : null,
+      shareInvalid: shareRoute.active ? shareRoute.invalid : false,
+    }),
+    [
+      activeTab,
+      listsSubTab,
+      selectedAlbumId,
+      selectedPosterId,
+      editingPosterId,
+      convertingWish,
+      shareRoute,
+    ],
+  );
+
+  const currentNavRef = useRef(currentNav);
+  currentNavRef.current = currentNav;
+  const userRef = useRef(user);
+  userRef.current = user;
+  const wishlistRef = useRef(wishlist);
+  wishlistRef.current = wishlist;
+  const lastCommittedNavRef = useRef<NavSnapshot>(currentNav);
+  const restoringFromPopRef = useRef(false);
+
+  const applyNavSnapshot = (snap: NavSnapshot) => {
+    restoringFromPopRef.current = true;
+    setShareRoute({
+      active: Boolean(snap.shareCode || snap.shareInvalid),
+      code: snap.shareCode,
+      invalid: snap.shareInvalid,
+    });
+    setActiveTab(snap.tab);
+    setListsSubTab(snap.listsSubTab);
+    setSelectedAlbumId(snap.selectedAlbumId);
+    setSelectedPosterId(snap.selectedPosterId);
+    setEditingPosterId(snap.editingPosterId);
+    if (snap.convertingWishId) {
+      const found = wishlistRef.current.find((w) => w.id === snap.convertingWishId) ?? null;
+      setConvertingWish(found);
+    } else {
+      setConvertingWish(null);
+    }
+    lastCommittedNavRef.current = snap;
+  };
+
+  // Register getter & install History guard only after first real user gesture (Chrome rule)
+  useEffect(() => {
+    setCurrentNavGetter(() => currentNavRef.current);
+
+    const onFirstGesture = (e: Event) => {
+      if ('isTrusted' in e && !e.isTrusted) return;
+      ensureGuardFromUserGesture();
+    };
+
+    window.addEventListener('pointerdown', onFirstGesture, { capture: true, passive: true });
+    window.addEventListener('keydown', onFirstGesture, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', onFirstGesture, { capture: true });
+      window.removeEventListener('keydown', onFirstGesture, { capture: true });
+    };
+  }, []);
+
+  // Push History entry whenever logical navigation state changes (not during popstate/intro/auth)
+  useEffect(() => {
+    if (restoringFromPopRef.current) {
+      restoringFromPopRef.current = false;
+      return;
+    }
+    if (isSameNav(lastCommittedNavRef.current, currentNav)) return;
+    lastCommittedNavRef.current = currentNav;
+    resetExitPrompt();
+    pushNavHistory(currentNav);
+  }, [currentNav]);
+
+  // Central Android Back / gesture handler
+  useEffect(() => {
+    const onPopState = (event: PopStateEvent) => {
+      if (shouldIgnorePopEvent()) return;
+
+      // 1. Overlays / modals / lightboxes / menus / multi-select / dirty-form confirm first
+      if (consumeTopBackHandler()) {
+        return;
+      }
+
+      const activeNav = currentNavRef.current;
+      const isSignedIn = Boolean(userRef.current);
+      const state = event.state;
+
+      // 2. Reached the base guard entry (no prior in-app page)
+      if (!isPaHistoryState(state) || state.kind === 'base') {
+        if (activeNav.shareCode || activeNav.shareInvalid) {
+          if (isSignedIn) {
+            // Owner opening a share link directly returns cleanly to home wall
+            const homeNav: NavSnapshot = {
+              tab: 'wall',
+              listsSubTab: 'albums',
+              selectedAlbumId: null,
+              selectedPosterId: null,
+              editingPosterId: null,
+              convertingWishId: null,
+              shareCode: null,
+              shareInvalid: false,
+            };
+            clearShareHash();
+            resetExitPrompt();
+            applyNavSnapshot(homeNav);
+            window.history.replaceState(
+              { __pa: true, kind: 'base', seq: 0, nav: homeNav },
+              '',
+              `${window.location.pathname}${window.location.search}`,
+            );
+            pushGuardBack(homeNav);
+            return;
+          }
+          // Guest MUST NOT enter private views; double-back exits browser/site
+          const result = handleExitAttempt(activeNav);
+          if (result === 'prompt') {
+            showToast('再按一次返回鍵退出', 2000);
+          }
+          return;
+        }
+
+        // If somehow on a sub-page with no prior history, return to home wall first
+        if (isSignedIn && !isHomeNav(activeNav)) {
+          const homeNav: NavSnapshot = {
+            tab: 'wall',
+            listsSubTab: 'albums',
+            selectedAlbumId: null,
+            selectedPosterId: null,
+            editingPosterId: null,
+            convertingWishId: null,
+            shareCode: null,
+            shareInvalid: false,
+          };
+          resetExitPrompt();
+          applyNavSnapshot(homeNav);
+          pushGuardBack(homeNav);
+          return;
+        }
+
+        // On Home (or Login): double-back within 2s exits
+        const result = handleExitAttempt(activeNav);
+        if (result === 'prompt') {
+          showToast('再按一次返回鍵退出', 2000);
+        }
+        return;
+      }
+
+      // 3. Normal in-app history navigation entry
+      resetExitPrompt();
+      const targetNav = state.nav;
+
+      // Guest security isolation: never restore a private app view if signed out
+      if (!isSignedIn && !targetNav.shareCode && !targetNav.shareInvalid) {
+        const result = handleExitAttempt(activeNav);
+        if (result === 'prompt') {
+          showToast('再按一次返回鍵退出', 2000);
+        }
+        return;
+      }
+
+      applyNavSnapshot(targetNav);
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
   const navigateTo = (tab: AppTab, sub?: ListsSubTab) => {
     setSelectedPosterId(null);
     setEditingPosterId(null);
@@ -378,6 +578,15 @@ export default function App() {
     setConvertingWish(null);
     if (sub) setListsSubTab(sub);
     setActiveTab(tab);
+  };
+
+  const goBackInApp = (fallback: () => void) => {
+    const st = window.history.state;
+    if (isPaHistoryState(st) && st.kind === 'nav' && st.seq > 1) {
+      window.history.back();
+      return;
+    }
+    fallback();
   };
 
   const handleSignIn = async () => {
@@ -566,25 +775,44 @@ export default function App() {
     await syncSharedAlbumCopy(uid, album, postersById);
   };
 
+  const handleGoHomeFromShare = () => {
+    clearShareHash();
+    const homeNav: NavSnapshot = {
+      tab: 'wall',
+      listsSubTab: 'albums',
+      selectedAlbumId: null,
+      selectedPosterId: null,
+      editingPosterId: null,
+      convertingWishId: null,
+      shareCode: null,
+      shareInvalid: false,
+    };
+    resetExitPrompt();
+    if (!user) {
+      replaceNavHistory(homeNav);
+      restoringFromPopRef.current = true;
+      lastCommittedNavRef.current = homeNav;
+      setShareRoute({ active: false, code: null, invalid: false });
+      return;
+    }
+    setShareRoute({ active: false, code: null, invalid: false });
+    navigateTo('wall');
+  };
+
+  let mainView: React.ReactNode;
+
   // Public shared album route renders BEFORE login gate so guests need no account
   if (shareRoute.active) {
-    return (
+    mainView = (
       <PublicAlbumView
         shareCode={shareRoute.code}
         invalidFormat={shareRoute.invalid}
         isDark={isDark}
         onToggleTheme={toggleTheme}
-        onGoHome={() => {
-          clearShareHash();
-          setShareRoute({ active: false, code: null, invalid: false });
-        }}
+        onGoHome={handleGoHomeFromShare}
       />
     );
-  }
-
-  let mainView: React.ReactNode;
-
-  if (!authReady) {
+  } else if (!authReady) {
     mainView = (
       <div className="min-h-dvh flex items-center justify-center bg-[#f6f5f0] dark:bg-[#0c0d10] text-[#5b5b63] dark:text-[#a1a3ad]">
         <Loader2 className="w-6 h-6 animate-spin text-[#9a6d14] dark:text-[#d9a441]" />
@@ -740,7 +968,7 @@ export default function App() {
             mode="edit"
             initialPoster={editingPoster}
             existingPosters={posters}
-            onCancel={() => setEditingPosterId(null)}
+            onCancel={() => goBackInApp(() => setEditingPosterId(null))}
             onSaveCreate={handleCreatePoster}
             onSaveEdit={handleUpdatePoster}
           />
@@ -748,7 +976,7 @@ export default function App() {
           <PosterDetail
             uid={uid}
             poster={selectedPoster}
-            onBack={() => setSelectedPosterId(null)}
+            onBack={() => goBackInApp(() => setSelectedPosterId(null))}
             onEdit={(p) => setEditingPosterId(p.id)}
             onDelete={handleDeletePoster}
             onToggleTrade={handleToggleTrade}
@@ -760,7 +988,7 @@ export default function App() {
             allAlbums={albums}
             posters={posters}
             isOnline={isOnline}
-            onBack={() => setSelectedAlbumId(null)}
+            onBack={() => goBackInApp(() => setSelectedAlbumId(null))}
             onUpdateAlbum={handleUpdateAlbum}
             onDeleteAlbum={handleDeleteAlbum}
             onEnableShare={handleEnableAlbumShare}
@@ -776,16 +1004,18 @@ export default function App() {
             mode="create"
             prefillFromWish={convertingWish}
             existingPosters={posters}
-            onCancel={() => {
-              const cameFromWish = Boolean(convertingWish);
-              setConvertingWish(null);
-              if (cameFromWish) {
-                setListsSubTab('wishlist');
-                setActiveTab('lists');
-              } else {
-                setActiveTab('wall');
-              }
-            }}
+            onCancel={() =>
+              goBackInApp(() => {
+                const cameFromWish = Boolean(convertingWish);
+                setConvertingWish(null);
+                if (cameFromWish) {
+                  setListsSubTab('wishlist');
+                  setActiveTab('lists');
+                } else {
+                  setActiveTab('wall');
+                }
+              })
+            }
             onSaveCreate={handleCreatePoster}
             onSaveEdit={handleUpdatePoster}
           />
@@ -926,16 +1156,6 @@ export default function App() {
         </nav>
       )}
 
-      {/* Non-intrusive Toast */}
-      {toast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 rounded-xl bg-[#18181b] dark:bg-[#f4f3ef] text-[#f4f3ef] dark:text-[#0c0d10] px-4 py-2.5 text-xs font-medium shadow-lg whitespace-nowrap animate-fade-in"
-        >
-          {toast}
-        </div>
-      )}
     </div>
   );
   }
@@ -943,6 +1163,16 @@ export default function App() {
   return (
     <>
       {mainView}
+      {/* Shared non-intrusive Toast (visible on both owner views and public share route) */}
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-[80] rounded-xl bg-[#18181b] dark:bg-[#f4f3ef] text-[#f4f3ef] dark:text-[#0c0d10] px-4 py-2.5 text-xs font-medium shadow-lg whitespace-nowrap animate-fade-in"
+        >
+          {toast}
+        </div>
+      )}
       {/* Non-blocking launch intro overlay (stays mounted across auth/data transitions) */}
       {showIntro && <IntroOverlay title="影藏海報" onFinish={handleFinishIntro} />}
     </>
